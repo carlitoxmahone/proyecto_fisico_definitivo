@@ -7,6 +7,7 @@ import '../models/exercise_set_log.dart';
 import '../models/imported_workout_draft.dart';
 import '../models/imported_workout_routine.dart';
 import '../models/saved_workout_summary.dart';
+import '../services/exercise_progress.dart';
 import '../services/local_storage_service.dart';
 import '../services/rest_countdown.dart';
 import '../widgets/workout_rest_layout.dart';
@@ -42,7 +43,9 @@ class _ImportedWorkoutScreenState extends State<ImportedWorkoutScreen> {
         widget.draft?.exercises.elementAtOrNull(index),
       ),
   ];
-  final _form = GlobalKey<FormState>();
+  final _scroll = ScrollController();
+  late int _exerciseIndex = _firstPendingExercise();
+  _EditableSet? _selectedSet;
   final _rest = RestCountdown();
   bool _dirty = false;
   bool _busy = false;
@@ -50,6 +53,7 @@ class _ImportedWorkoutScreenState extends State<ImportedWorkoutScreen> {
   @override
   void dispose() {
     _rest.dispose();
+    _scroll.dispose();
     _notes.dispose();
     for (final exercise in _exercises) {
       exercise.dispose();
@@ -172,11 +176,13 @@ class _ImportedWorkoutScreenState extends State<ImportedWorkoutScreen> {
   }
 
   bool _validate({required bool finish}) {
-    for (final exercise in _exercises) {
+    for (final (index, exercise) in _exercises.indexed) {
       for (final set in exercise.sets) {
-        final problem = set.validationError(requireReps: finish);
+        final problem = set.validationError(
+          requireReps: finish && set.completed,
+        );
         if (problem != null) {
-          if (finish) _form.currentState!.validate();
+          _focusExercise(index, set: set);
           _message('${exercise.name}, serie ${set.number}: $problem');
           return false;
         }
@@ -215,7 +221,10 @@ class _ImportedWorkoutScreenState extends State<ImportedWorkoutScreen> {
             ),
           ),
         );
-        _exercises.insert(_exercises.indexOf(exercise) + 1, substitute);
+        final next = _exercises.indexOf(exercise) + 1;
+        _exercises.insert(next, substitute);
+        _exerciseIndex = next;
+        _selectedSet = null;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           for (final set in discarded) {
             set.dispose();
@@ -240,185 +249,508 @@ class _ImportedWorkoutScreenState extends State<ImportedWorkoutScreen> {
     );
   }
 
+  int _firstPendingExercise() {
+    final index = _exercises.indexWhere(
+      (exercise) =>
+          exercise.sets.isEmpty || exercise.sets.any((set) => !set.completed),
+    );
+    if (index >= 0) return index;
+    return _exercises.isEmpty ? 0 : _exercises.length - 1;
+  }
+
+  _EditableSet? _currentSet(_EditableExercise exercise) {
+    final selected = _selectedSet;
+    if (selected != null && exercise.sets.contains(selected)) return selected;
+    return exercise.sets.where((set) => !set.completed).firstOrNull ??
+        exercise.sets.lastOrNull;
+  }
+
+  void _focusExercise(int index, {_EditableSet? set}) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _exerciseIndex = index;
+      _selectedSet = set;
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  Future<void> _chooseExercise() async {
+    final index = await showDialog<int>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Elegir ejercicio'),
+        children: [
+          for (final (index, exercise) in _exercises.indexed)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, index),
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(exercise.name),
+                subtitle: Text(
+                  '${exercise.sets.where((set) => set.completed).length}/${exercise.sets.length} series',
+                ),
+                trailing: index == _exerciseIndex
+                    ? const Icon(Icons.check)
+                    : null,
+              ),
+            ),
+        ],
+      ),
+    );
+    if (mounted && index != null) _focusExercise(index);
+  }
+
+  Future<void> _chooseSet(
+    _EditableExercise exercise,
+    _EditableSet current,
+  ) async {
+    final selected = await showDialog<_EditableSet>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Elegir serie'),
+        children: [
+          for (final set in exercise.sets)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, set),
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text('Serie ${set.number}'),
+                subtitle: Text(set.completed ? 'Completada' : 'Pendiente'),
+                trailing: identical(set, current)
+                    ? const Icon(Icons.check)
+                    : null,
+              ),
+            ),
+        ],
+      ),
+    );
+    if (mounted && selected != null) setState(() => _selectedSet = selected);
+  }
+
+  void _completeSet(_EditableExercise exercise, _EditableSet set) {
+    final problem = set.validationError(requireReps: true);
+    if (problem != null) {
+      _message(problem);
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    _recordRest(exercise, set);
+    setState(() {
+      set.completed = true;
+      _dirty = true;
+      _selectedSet =
+          exercise.sets.where((item) => !item.completed).firstOrNull ?? set;
+    });
+  }
+
+  void _addSet(_EditableExercise exercise) {
+    final set = _EditableSet((exercise.sets.lastOrNull?.number ?? 0) + 1);
+    setState(() {
+      exercise.sets.add(set);
+      _selectedSet = set;
+      _dirty = true;
+    });
+  }
+
+  Future<void> _editNote(String title, TextEditingController notes) async {
+    var value = notes.text;
+    final edited = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: TextFormField(
+          initialValue: value,
+          maxLines: 4,
+          onChanged: (text) => value = text,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, value),
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || edited == null || edited == notes.text) return;
+    setState(() {
+      notes.text = edited;
+      _dirty = true;
+    });
+  }
+
+  Future<void> _takeAction(
+    _WorkoutAction action,
+    _EditableExercise? exercise,
+    _EditableSet? set,
+  ) async {
+    switch (action) {
+      case _WorkoutAction.addSet:
+        _addSet(exercise!);
+      case _WorkoutAction.replace:
+        await _replace(exercise!);
+      case _WorkoutAction.setNote:
+        await _editNote('Nota de la serie', set!.notes);
+      case _WorkoutAction.undoSet:
+        setState(() {
+          set!.completed = false;
+          _dirty = true;
+        });
+      case _WorkoutAction.sessionNote:
+        await _editNote('Notas de la sesión', _notes);
+      case _WorkoutAction.save:
+        await _save(finish: false);
+      case _WorkoutAction.finish:
+        await _save(finish: true);
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_dirty && !_busy,
-    onPopInvokedWithResult: (didPop, _) {
-      if (!didPop && !_busy) _leave();
-    },
-    child: Scaffold(
-      appBar: AppBar(title: Text('Día ${_day.ordinal} · ${_day.name}')),
-      body: WorkoutRestLayout(
-        countdown: _rest,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 820),
-            child: Form(
-              key: _form,
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  _buildDayProgress(context),
-                  if (_busy) const LinearProgressIndicator(),
-                  for (final (index, exercise) in _exercises.indexed)
-                    Card(
-                      key: ObjectKey(exercise),
-                      margin: const EdgeInsets.only(top: 14),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                CircleAvatar(
-                                  radius: 16,
-                                  backgroundColor: Theme.of(
-                                    context,
-                                  ).colorScheme.surfaceContainerHigh,
-                                  foregroundColor: Theme.of(
-                                    context,
-                                  ).colorScheme.primary,
-                                  child: Text('${index + 1}'),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    exercise.name,
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.titleLarge,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            if (exercise.name != exercise.plan.name)
-                              Text('Sustituye a ${exercise.plan.name}'),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 7,
-                              runSpacing: 7,
-                              children: [
-                                if (exercise.plan.setsText.isNotEmpty)
-                                  _TargetPill(
-                                    '${exercise.plan.setsText} series',
-                                  ),
-                                if (exercise.plan.repsText.isNotEmpty)
-                                  _TargetPill('${exercise.plan.repsText} reps'),
-                                if (exercise.plan.rirText.isNotEmpty)
-                                  _TargetPill('RIR ${exercise.plan.rirText}'),
-                                if (exercise.plan.restText.isNotEmpty)
-                                  _TargetPill(
-                                    'Descanso ${exercise.plan.restText}',
-                                  ),
-                              ],
-                            ),
-                            if (exercise.plan.notes.isNotEmpty)
-                              Text(exercise.plan.notes),
-                            if (exercise.plan.unresolved.isNotEmpty)
-                              Text(
-                                'Objetivos por revisar: ${exercise.plan.unresolved.join(', ')}',
-                              ),
-                            Wrap(
-                              children: [
-                                TextButton.icon(
-                                  onPressed: _busy
-                                      ? null
-                                      : () => _history(exercise),
-                                  icon: const Icon(Icons.history, size: 17),
-                                  label: const Text('Cargas anteriores'),
-                                ),
-                                TextButton(
-                                  onPressed: _busy
-                                      ? null
-                                      : () => _replace(exercise),
-                                  child: const Text('Sustituir'),
-                                ),
-                              ],
-                            ),
-                            for (final set in exercise.sets)
-                              _seriesRow(exercise, set),
-                            TextButton.icon(
-                              onPressed: _busy
-                                  ? null
-                                  : () => setState(() {
-                                      exercise.sets.add(
-                                        _EditableSet(
-                                          (exercise.sets.lastOrNull?.number ??
-                                                  0) +
-                                              1,
-                                        ),
-                                      );
-                                      _dirty = true;
-                                    }),
-                              icon: const Icon(Icons.add),
-                              label: const Text('Añadir serie'),
-                            ),
-                          ],
-                        ),
-                      ),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final exercise = _exercises.elementAtOrNull(_exerciseIndex);
+    final set = exercise == null ? null : _currentSet(exercise);
+
+    return Theme(
+      data: theme.copyWith(
+        textTheme: theme.textTheme.apply(fontFamily: 'Inter'),
+      ),
+      child: PopScope(
+        canPop: !_dirty && !_busy,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && !_busy) _leave();
+        },
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text('Día ${_day.ordinal} · ${_day.name}'),
+            actions: [
+              IconButton(
+                tooltip: 'Elegir ejercicio',
+                onPressed: _busy || exercise == null ? null : _chooseExercise,
+                icon: const Icon(Icons.view_list_outlined),
+              ),
+              PopupMenuButton<_WorkoutAction>(
+                enabled: !_busy,
+                tooltip: 'Opciones de la sesión',
+                onSelected: (action) => _takeAction(action, exercise, set),
+                itemBuilder: (context) => [
+                  if (exercise != null) ...[
+                    const PopupMenuItem(
+                      value: _WorkoutAction.addSet,
+                      child: Text('Añadir serie'),
                     ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    enabled: !_busy,
-                    controller: _notes,
-                    decoration: const InputDecoration(
-                      labelText: 'Notas de la sesión',
+                    const PopupMenuItem(
+                      value: _WorkoutAction.replace,
+                      child: Text('Sustituir ejercicio'),
                     ),
-                    onChanged: (_) => _changed(),
+                  ],
+                  if (set != null)
+                    const PopupMenuItem(
+                      value: _WorkoutAction.setNote,
+                      child: Text('Nota de la serie'),
+                    ),
+                  if (set?.completed == true)
+                    const PopupMenuItem(
+                      value: _WorkoutAction.undoSet,
+                      child: Text('Desmarcar serie'),
+                    ),
+                  const PopupMenuItem(
+                    value: _WorkoutAction.sessionNote,
+                    child: Text('Notas de la sesión'),
                   ),
-                  const SizedBox(height: 10),
-                  OutlinedButton(
-                    onPressed: _busy ? null : () => _save(finish: false),
-                    child: const Text('Guardar progreso'),
+                  const PopupMenuItem(
+                    value: _WorkoutAction.save,
+                    child: Text('Guardar progreso'),
                   ),
-                  const SizedBox(height: 8),
-                  FilledButton(
-                    onPressed: _busy ? null : () => _save(finish: true),
-                    child: const Text('Finalizar sesión'),
+                  const PopupMenuItem(
+                    value: _WorkoutAction.finish,
+                    child: Text('Finalizar sesión'),
                   ),
                 ],
+              ),
+            ],
+          ),
+          body: WorkoutRestLayout(
+            countdown: _rest,
+            focused: true,
+            child: SafeArea(
+              top: false,
+              bottom: false,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Builder(
+                    builder: (context) => ListView(
+                      controller: _scroll,
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: const EdgeInsets.fromLTRB(17, 8, 17, 18),
+                      children: [
+                        if (_busy) const LinearProgressIndicator(),
+                        if (exercise == null)
+                          const Text('Este día no tiene ejercicios.')
+                        else
+                          ..._exerciseContent(context, exercise, set),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
-  Widget _buildDayProgress(BuildContext context) {
+  List<Widget> _exerciseContent(
+    BuildContext context,
+    _EditableExercise exercise,
+    _EditableSet? set,
+  ) {
     final theme = Theme.of(context);
-    final sets = _exercises.expand((exercise) => exercise.sets);
-    final total = sets.length;
-    final completed = sets.where((set) => set.completed).length;
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(15),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(widget.routine.name, style: theme.textTheme.titleLarge),
-            const SizedBox(height: 5),
-            Text(
-              total == 0
-                  ? 'Sin series registradas'
-                  : '$completed de $total series completadas',
-              style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
-            ),
-            if (total > 0) ...[
-              const SizedBox(height: 10),
-              LinearProgressIndicator(
-                value: completed / total,
-                borderRadius: BorderRadius.circular(4),
-                minHeight: 5,
-                semanticsLabel: 'Series completadas',
+    final colors = theme.colorScheme;
+    final completed = exercise.sets.where((item) => item.completed).length;
+    final total = exercise.sets.length;
+    final nextExercise = _exerciseIndex + 1 < _exercises.length;
+    final allDone = total > 0 && completed == total;
+    final recent = ExerciseProgress.historyFor(
+      widget.history,
+      exercise.toLog(order: 1),
+    ).firstOrNull;
+    final recentSet =
+        recent?.sets.where((item) => item.number == set?.number).firstOrNull ??
+        recent?.sets.firstOrNull;
+    final recentValues = [
+      if (recentSet?.weightKg != null) '${recentSet!.kg} kg',
+      if (recentSet?.repetitions != null) '${recentSet!.reps} reps',
+    ];
+
+    return [
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              widget.routine.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: colors.onSurfaceVariant,
               ),
-            ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            'Ejercicio ${_exerciseIndex + 1} de ${_exercises.length}',
+            style: theme.textTheme.labelMedium,
+          ),
+        ],
+      ),
+      const SizedBox(height: 8),
+      LinearProgressIndicator(
+        value: (_exerciseIndex + 1) / _exercises.length,
+        minHeight: 4,
+        borderRadius: BorderRadius.circular(4),
+        semanticsLabel: 'Posición en la sesión',
+      ),
+      const SizedBox(height: 16),
+      Text(
+        exercise.name,
+        style: TextStyle(
+          fontFamily: 'Barlow Condensed',
+          fontSize: 43,
+          fontWeight: FontWeight.w700,
+          color: colors.onSurface,
+          height: .98,
+        ),
+      ),
+      if (exercise.name != exercise.plan.name)
+        Text('Sustituye a ${exercise.plan.name}'),
+      const SizedBox(height: 11),
+      const Divider(height: 1),
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          children: [
+            _WorkoutTarget(label: 'Series', value: exercise.plan.setsText),
+            _WorkoutTarget(
+              label: 'Reps',
+              value: exercise.plan.repsText,
+              separated: true,
+            ),
+            _WorkoutTarget(
+              label: 'RIR',
+              value: exercise.plan.rirText,
+              separated: true,
+            ),
           ],
         ),
       ),
-    );
+      const Divider(height: 1),
+      if (exercise.plan.restText.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            'Descanso objetivo · ${exercise.plan.restText}',
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ),
+      if (exercise.plan.notes.isNotEmpty || exercise.plan.unresolved.isNotEmpty)
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          title: const Text('Indicaciones del ejercicio'),
+          children: [
+            if (exercise.plan.notes.isNotEmpty)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(exercise.plan.notes),
+              ),
+            if (exercise.plan.unresolved.isNotEmpty)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  'Objetivos por revisar: ${exercise.plan.unresolved.join(', ')}',
+                ),
+              ),
+          ],
+        ),
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        minVerticalPadding: 8,
+        leading: Icon(Icons.history, color: colors.primary),
+        title: Row(
+          children: [
+            const Expanded(child: Text('Última sesión')),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                recentValues.isEmpty
+                    ? 'Sin registro'
+                    : recentValues.join(' × '),
+                textAlign: TextAlign.end,
+                style: theme.textTheme.labelLarge,
+              ),
+            ),
+          ],
+        ),
+        trailing: const Icon(Icons.chevron_right, size: 18),
+        onTap: _busy ? null : () => _history(exercise),
+      ),
+      if (set != null) ...[
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                set.number <= total
+                    ? 'Serie ${set.number} de $total'
+                    : 'Serie ${set.number}',
+                style: theme.textTheme.titleMedium,
+              ),
+            ),
+            Tooltip(
+              message: 'Elegir serie',
+              child: TextButton.icon(
+                onPressed: _busy ? null : () => _chooseSet(exercise, set),
+                icon: const Icon(Icons.unfold_more, size: 16),
+                label: Text('$completed/$total hechas'),
+              ),
+            ),
+          ],
+        ),
+        KeyedSubtree(
+          key: ObjectKey(set),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 5,
+                child: _numberField(
+                  'Peso · kg',
+                  set.kg,
+                  decimal: true,
+                  onChanged: () => _recordRest(exercise, set),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 4,
+                child: _numberField(
+                  'Reps',
+                  set.reps,
+                  onChanged: () => _recordRest(exercise, set),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(flex: 3, child: _numberField('RIR', set.rir)),
+            ],
+          ),
+        ),
+        if (set.notes.text.trim().isNotEmpty)
+          TextButton(
+            onPressed: _busy
+                ? null
+                : () => _editNote('Nota de la serie', set.notes),
+            child: Text(
+              set.notes.text.trim(),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          )
+        else
+          const SizedBox(height: 12),
+        FilledButton.icon(
+          onPressed: _busy ? null : () => _completeSet(exercise, set),
+          icon: const Icon(Icons.check),
+          label: Text(set.completed ? 'Actualizar serie' : 'Completar serie'),
+        ),
+        if (allDone)
+          FilledButton.tonalIcon(
+            onPressed: _busy
+                ? null
+                : nextExercise
+                ? () => _focusExercise(_exerciseIndex + 1)
+                : () => _save(finish: true),
+            icon: Icon(
+              nextExercise ? Icons.arrow_forward : Icons.flag_outlined,
+            ),
+            label: Text(
+              nextExercise ? 'Siguiente ejercicio' : 'Finalizar sesión',
+            ),
+          ),
+      ] else
+        FilledButton.icon(
+          onPressed: _busy ? null : () => _addSet(exercise),
+          icon: const Icon(Icons.add),
+          label: const Text('Añadir serie'),
+        ),
+      const SizedBox(height: 8),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          if (_exerciseIndex > 0)
+            TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => _focusExercise(_exerciseIndex - 1),
+              child: const Text('Anterior'),
+            ),
+          const Spacer(),
+          if (nextExercise && !allDone)
+            TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => _focusExercise(_exerciseIndex + 1),
+              child: const Text('Siguiente ejercicio'),
+            ),
+        ],
+      ),
+    ];
   }
 
   void _recordRest(_EditableExercise exercise, _EditableSet set) {
@@ -431,138 +763,86 @@ class _ImportedWorkoutScreenState extends State<ImportedWorkoutScreen> {
     );
   }
 
-  Widget _seriesRow(_EditableExercise exercise, _EditableSet set) => Card(
-    key: ObjectKey(set),
-    margin: const EdgeInsets.only(bottom: 8),
-    color: Theme.of(context).colorScheme.surface,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(13),
-      side: BorderSide(
-        color: set.completed
-            ? Theme.of(context).colorScheme.primary.withValues(alpha: .44)
-            : Theme.of(context).colorScheme.outlineVariant,
-      ),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(9, 0, 9, 9),
-      child: Column(
-        children: [
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            dense: true,
-            title: Text('Serie ${set.number} completada'),
-            value: set.completed,
-            onChanged: _busy
-                ? null
-                : (value) => setState(() {
-                    set.completed = value!;
-                    _dirty = true;
-                  }),
-          ),
-          Row(
-            children: [
-              Expanded(
-                child: _numberField(
-                  'kg',
-                  onChanged: () => _recordRest(exercise, set),
-                  set.kg,
-                  decimal: true,
-                  validator: (_) {
-                    final kg = set.kg.text.trim();
-                    return kg.isEmpty || set.log.weightKg != null
-                        ? null
-                        : 'Peso inválido';
-                  },
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _numberField(
-                  'Reps',
-                  onChanged: () => _recordRest(exercise, set),
-                  set.reps,
-                  validator: (_) {
-                    final reps = set.log.repetitions;
-                    if (set.completed) {
-                      return reps != null && reps > 0 ? null : 'Indica reps';
-                    }
-                    return set.reps.text.trim().isEmpty || reps != null
-                        ? null
-                        : 'Reps inválidas';
-                  },
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _numberField(
-                  'RIR',
-                  set.rir,
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) return null;
-                    final rir = int.tryParse(value.trim());
-                    return rir != null && rir >= 0 ? null : 'RIR inválido';
-                  },
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          TextFormField(
-            enabled: !_busy,
-            controller: set.notes,
-            onChanged: (_) => _changed(),
-            decoration: const InputDecoration(
-              labelText: 'Nota de la serie (opcional)',
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-
   Widget _numberField(
     String label,
     TextEditingController controller, {
     bool decimal = false,
     VoidCallback? onChanged,
-    required FormFieldValidator<String> validator,
-  }) => TextFormField(
+  }) => TextField(
     enabled: !_busy,
     controller: controller,
     decoration: InputDecoration(
       labelText: label,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+      floatingLabelBehavior: FloatingLabelBehavior.always,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+    ),
+    style: const TextStyle(
+      fontFamily: 'Barlow Condensed',
+      fontSize: 30,
+      fontWeight: FontWeight.w600,
+      fontFeatures: [FontFeature.tabularFigures()],
     ),
     keyboardType: TextInputType.numberWithOptions(decimal: decimal),
     onChanged: (_) {
       _changed();
       onChanged?.call();
     },
-    validator: validator,
   );
 }
 
-class _TargetPill extends StatelessWidget {
-  const _TargetPill(this.label);
+enum _WorkoutAction {
+  addSet,
+  replace,
+  setNote,
+  undoSet,
+  sessionNote,
+  save,
+  finish,
+}
+
+class _WorkoutTarget extends StatelessWidget {
+  const _WorkoutTarget({
+    required this.label,
+    required this.value,
+    this.separated = false,
+  });
 
   final String label;
+  final String value;
+  final bool separated;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(7),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-        child: Text(
-          label,
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: theme.colorScheme.onSurface,
-          ),
+    return Expanded(
+      child: Container(
+        padding: EdgeInsets.only(left: separated ? 12 : 0, right: 6),
+        decoration: separated
+            ? BoxDecoration(
+                border: Border(
+                  left: BorderSide(color: theme.colorScheme.outlineVariant),
+                ),
+              )
+            : null,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            Text(
+              value.isEmpty ? '—' : value,
+              style: const TextStyle(
+                fontFamily: 'Barlow Condensed',
+                fontSize: 25,
+                fontWeight: FontWeight.w600,
+                height: 1.05,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -630,7 +910,7 @@ class _EditableSet {
     if (values.reps.isNotEmpty && values.repetitions == null) {
       return 'Repeticiones inválidas.';
     }
-    if (requireReps && completed && (values.repetitions ?? 0) <= 0) {
+    if (requireReps && (values.repetitions ?? 0) <= 0) {
       return 'Indica las repeticiones realizadas.';
     }
     if (rir.text.trim().isNotEmpty && (values.rir == null || values.rir! < 0)) {
