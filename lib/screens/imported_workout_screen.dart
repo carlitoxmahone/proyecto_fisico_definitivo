@@ -258,36 +258,60 @@ class _ImportedWorkoutScreenState extends State<ImportedWorkoutScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  Text(
-                    widget.routine.name,
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
+                  _buildDayProgress(context),
                   if (_busy) const LinearProgressIndicator(),
-                  for (final exercise in _exercises)
+                  for (final (index, exercise) in _exercises.indexed)
                     Card(
                       key: ObjectKey(exercise),
+                      margin: const EdgeInsets.only(top: 14),
                       child: Padding(
                         padding: const EdgeInsets.all(12),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              exercise.name,
-                              style: Theme.of(context).textTheme.titleMedium,
+                            Row(
+                              children: [
+                                CircleAvatar(
+                                  radius: 16,
+                                  backgroundColor: Theme.of(
+                                    context,
+                                  ).colorScheme.surfaceContainerHigh,
+                                  foregroundColor: Theme.of(
+                                    context,
+                                  ).colorScheme.primary,
+                                  child: Text('${index + 1}'),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    exercise.name,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.titleLarge,
+                                  ),
+                                ),
+                              ],
                             ),
                             if (exercise.name != exercise.plan.name)
                               Text('Sustituye a ${exercise.plan.name}'),
-                            Text(
-                              [
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 7,
+                              runSpacing: 7,
+                              children: [
                                 if (exercise.plan.setsText.isNotEmpty)
-                                  '${exercise.plan.setsText} series',
+                                  _TargetPill(
+                                    '${exercise.plan.setsText} series',
+                                  ),
                                 if (exercise.plan.repsText.isNotEmpty)
-                                  '${exercise.plan.repsText} reps',
+                                  _TargetPill('${exercise.plan.repsText} reps'),
                                 if (exercise.plan.rirText.isNotEmpty)
-                                  'Objetivo RIR ${exercise.plan.rirText}',
+                                  _TargetPill('RIR ${exercise.plan.rirText}'),
                                 if (exercise.plan.restText.isNotEmpty)
-                                  'Descanso ${exercise.plan.restText}',
-                              ].join(' · '),
+                                  _TargetPill(
+                                    'Descanso ${exercise.plan.restText}',
+                                  ),
+                              ],
                             ),
                             if (exercise.plan.notes.isNotEmpty)
                               Text(exercise.plan.notes),
@@ -297,11 +321,12 @@ class _ImportedWorkoutScreenState extends State<ImportedWorkoutScreen> {
                               ),
                             Wrap(
                               children: [
-                                TextButton(
+                                TextButton.icon(
                                   onPressed: _busy
                                       ? null
                                       : () => _history(exercise),
-                                  child: const Text('Cargas anteriores'),
+                                  icon: const Icon(Icons.history, size: 17),
+                                  label: const Text('Cargas anteriores'),
                                 ),
                                 TextButton(
                                   onPressed: _busy
@@ -342,10 +367,12 @@ class _ImportedWorkoutScreenState extends State<ImportedWorkoutScreen> {
                     ),
                     onChanged: (_) => _changed(),
                   ),
+                  const SizedBox(height: 10),
                   OutlinedButton(
                     onPressed: _busy ? null : () => _save(finish: false),
                     child: const Text('Guardar progreso'),
                   ),
+                  const SizedBox(height: 8),
                   FilledButton(
                     onPressed: _busy ? null : () => _save(finish: true),
                     child: const Text('Finalizar sesión'),
@@ -359,6 +386,41 @@ class _ImportedWorkoutScreenState extends State<ImportedWorkoutScreen> {
     ),
   );
 
+  Widget _buildDayProgress(BuildContext context) {
+    final theme = Theme.of(context);
+    final sets = _exercises.expand((exercise) => exercise.sets);
+    final total = sets.length;
+    final completed = sets.where((set) => set.completed).length;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(15),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.routine.name, style: theme.textTheme.titleLarge),
+            const SizedBox(height: 5),
+            Text(
+              total == 0
+                  ? 'Sin series registradas'
+                  : '$completed de $total series completadas',
+              style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+            ),
+            if (total > 0) ...[
+              const SizedBox(height: 10),
+              LinearProgressIndicator(
+                value: completed / total,
+                borderRadius: BorderRadius.circular(4),
+                minHeight: 5,
+                semanticsLabel: 'Series completadas',
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   void _recordRest(_EditableExercise exercise, _EditableSet set) {
     if (set.previouslyRecorded) return;
     _rest.record(
@@ -369,79 +431,93 @@ class _ImportedWorkoutScreenState extends State<ImportedWorkoutScreen> {
     );
   }
 
-  Widget _seriesRow(_EditableExercise exercise, _EditableSet set) => Padding(
+  Widget _seriesRow(_EditableExercise exercise, _EditableSet set) => Card(
     key: ObjectKey(set),
-    padding: const EdgeInsets.only(bottom: 12),
-    child: Column(
-      children: [
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text('Serie ${set.number} completada'),
-          value: set.completed,
-          onChanged: _busy
-              ? null
-              : (value) => setState(() {
-                  set.completed = value!;
-                  _dirty = true;
-                }),
-        ),
-        Row(
-          children: [
-            Expanded(
-              child: _numberField(
-                'kg',
-                onChanged: () => _recordRest(exercise, set),
-                set.kg,
-                decimal: true,
-                validator: (_) {
-                  final kg = set.kg.text.trim();
-                  return kg.isEmpty || set.log.weightKg != null
-                      ? null
-                      : 'Peso inválido';
-                },
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _numberField(
-                'Reps',
-                onChanged: () => _recordRest(exercise, set),
-                set.reps,
-                validator: (_) {
-                  final reps = set.log.repetitions;
-                  if (set.completed) {
-                    return reps != null && reps > 0 ? null : 'Indica reps';
-                  }
-                  return set.reps.text.trim().isEmpty || reps != null
-                      ? null
-                      : 'Reps inválidas';
-                },
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _numberField(
-                'RIR',
-                set.rir,
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) return null;
-                  final rir = int.tryParse(value.trim());
-                  return rir != null && rir >= 0 ? null : 'RIR inválido';
-                },
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        TextFormField(
-          enabled: !_busy,
-          controller: set.notes,
-          onChanged: (_) => _changed(),
-          decoration: const InputDecoration(
-            labelText: 'Nota de la serie (opcional)',
+    margin: const EdgeInsets.only(bottom: 8),
+    color: Theme.of(context).colorScheme.surface,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(13),
+      side: BorderSide(
+        color: set.completed
+            ? Theme.of(context).colorScheme.primary.withValues(alpha: .44)
+            : Theme.of(context).colorScheme.outlineVariant,
+      ),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(9, 0, 9, 9),
+      child: Column(
+        children: [
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            dense: true,
+            title: Text('Serie ${set.number} completada'),
+            value: set.completed,
+            onChanged: _busy
+                ? null
+                : (value) => setState(() {
+                    set.completed = value!;
+                    _dirty = true;
+                  }),
           ),
-        ),
-      ],
+          Row(
+            children: [
+              Expanded(
+                child: _numberField(
+                  'kg',
+                  onChanged: () => _recordRest(exercise, set),
+                  set.kg,
+                  decimal: true,
+                  validator: (_) {
+                    final kg = set.kg.text.trim();
+                    return kg.isEmpty || set.log.weightKg != null
+                        ? null
+                        : 'Peso inválido';
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _numberField(
+                  'Reps',
+                  onChanged: () => _recordRest(exercise, set),
+                  set.reps,
+                  validator: (_) {
+                    final reps = set.log.repetitions;
+                    if (set.completed) {
+                      return reps != null && reps > 0 ? null : 'Indica reps';
+                    }
+                    return set.reps.text.trim().isEmpty || reps != null
+                        ? null
+                        : 'Reps inválidas';
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _numberField(
+                  'RIR',
+                  set.rir,
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) return null;
+                    final rir = int.tryParse(value.trim());
+                    return rir != null && rir >= 0 ? null : 'RIR inválido';
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          TextFormField(
+            enabled: !_busy,
+            controller: set.notes,
+            onChanged: (_) => _changed(),
+            decoration: const InputDecoration(
+              labelText: 'Nota de la serie (opcional)',
+            ),
+          ),
+        ],
+      ),
     ),
   );
 
@@ -465,6 +541,32 @@ class _ImportedWorkoutScreenState extends State<ImportedWorkoutScreen> {
     },
     validator: validator,
   );
+}
+
+class _TargetPill extends StatelessWidget {
+  const _TargetPill(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(7),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        child: Text(
+          label,
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: theme.colorScheme.onSurface,
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _EditableExercise {

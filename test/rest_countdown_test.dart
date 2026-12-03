@@ -88,6 +88,10 @@ void main() {
       await tester.tap(find.text('Omitir'));
       await tester.pump();
       expect(find.text('Press · Serie 1'), findsNothing);
+
+      await tester.tap(find.text('Serie 1 completada'));
+      await tester.pump();
+      expect(find.text('1 de 2 series completadas'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

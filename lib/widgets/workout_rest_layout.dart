@@ -1,3 +1,5 @@
+import 'dart:ui' show FontFeature;
+
 import 'package:flutter/material.dart';
 
 import '../services/rest_countdown.dart';
@@ -22,12 +24,15 @@ class WorkoutRestLayout extends StatelessWidget {
           final series = countdown.seriesLabel;
           if (series == null) return const SizedBox.shrink();
 
+          final theme = Theme.of(context);
+          final colors = theme.colorScheme;
           final seconds = countdown.secondsRemaining;
           final minutes = (seconds ~/ 60).toString().padLeft(2, '0');
           final remainder = (seconds % 60).toString().padLeft(2, '0');
 
           return Material(
-            color: Theme.of(context).colorScheme.surfaceContainerHigh,
+            color: colors.surfaceContainerHigh,
+            elevation: 8,
             child: SafeArea(
               top: false,
               child: Center(
@@ -35,15 +40,23 @@ class WorkoutRestLayout extends StatelessWidget {
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 840),
                   child: ListTile(
-                    leading: Icon(
-                      seconds > 0
-                          ? Icons.timer_outlined
-                          : Icons.check_circle_outline,
+                    leading: CircleAvatar(
+                      backgroundColor: colors.primary.withValues(alpha: .13),
+                      foregroundColor: colors.primary,
+                      child: Icon(
+                        seconds > 0
+                            ? Icons.timer_outlined
+                            : Icons.check_circle_outline,
+                      ),
                     ),
                     title: Text(
                       seconds > 0
                           ? 'Descanso $minutes:$remainder'
                           : 'Descanso terminado',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: colors.primary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                     subtitle: Text(
                       series,

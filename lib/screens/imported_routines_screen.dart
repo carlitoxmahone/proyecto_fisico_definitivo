@@ -106,9 +106,14 @@ class _ImportedRoutinesScreenState extends State<ImportedRoutinesScreen> {
                     padding: EdgeInsets.all(16),
                     child: Text('Todavía no tienes rutinas importadas.'),
                   ),
+                const SizedBox(height: 10),
                 for (final routine in library.routines)
                   Card(
                     child: ListTile(
+                      leading: Icon(
+                        Icons.view_list_rounded,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
                       title: Text(routine.name),
                       subtitle: Text(routine.documentName),
                       trailing: routine.id == library.activeId
@@ -125,6 +130,7 @@ class _ImportedRoutinesScreenState extends State<ImportedRoutinesScreen> {
                     'Días de ${active.name}',
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
+                  const SizedBox(height: 6),
                   for (final day in active.days)
                     Card(
                       child: ListTile(
@@ -136,7 +142,15 @@ class _ImportedRoutinesScreenState extends State<ImportedRoutinesScreen> {
                             '${day.effectiveSets} series con objetivo',
                           ].join(' · '),
                         ),
-                        trailing: const Icon(Icons.play_arrow),
+                        trailing: CircleAvatar(
+                          backgroundColor: Theme.of(
+                            context,
+                          ).colorScheme.primary.withValues(alpha: .14),
+                          foregroundColor: Theme.of(
+                            context,
+                          ).colorScheme.primary,
+                          child: const Icon(Icons.play_arrow_rounded),
+                        ),
                         onTap: _busy ? null : () => _open(active, day),
                       ),
                     ),
