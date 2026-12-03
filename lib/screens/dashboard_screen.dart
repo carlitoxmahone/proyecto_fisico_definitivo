@@ -15,6 +15,8 @@ import 'exercise_library_screen.dart';
 import 'free_workout_screen.dart';
 import 'habits_history_screen.dart';
 import 'habits_screen.dart';
+import 'import_workout_pdf_screen.dart';
+import 'imported_routines_screen.dart';
 import 'nutrition_screen.dart';
 import 'training_profile_screen.dart';
 import 'weekly_plan_screen.dart';
@@ -76,6 +78,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     if (!mounted || saved != true) return;
     setState(() {});
+  }
+
+  Future<void> _goToImportedRoutines() async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const ImportedRoutinesScreen()));
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _goToPdfImport() async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => const ImportWorkoutPdfScreen()),
+    );
+    if (mounted && saved == true) await _goToImportedRoutines();
   }
 
   Future<void> _goToTrainingProfile(
@@ -516,6 +532,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   subtitle:
                       'Elige ejercicios de la biblioteca y apunta kg/reps.',
                   onTap: () => _goToFreeWorkout(context),
+                ),
+                ActionTile(
+                  icon: Icons.picture_as_pdf_outlined,
+                  title: 'Importar rutina PDF',
+                  subtitle:
+                      'Revisa los ejercicios y objetivos antes de guardar.',
+                  onTap: _goToPdfImport,
+                ),
+                ActionTile(
+                  icon: Icons.list_alt_outlined,
+                  title: 'Mis rutinas',
+                  subtitle:
+                      'Elige una rutina importada y entrena cualquiera de sus días.',
+                  onTap: _goToImportedRoutines,
                 ),
                 ActionTile(
                   icon: Icons.restaurant_outlined,

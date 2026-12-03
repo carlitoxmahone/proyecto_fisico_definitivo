@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../exercise_library/exercise_library_service.dart';
 import '../models/exercise_library_item.dart';
@@ -29,6 +30,9 @@ class _FreeWorkoutScreenState extends State<FreeWorkoutScreen> {
 
   final List<_FreeWorkoutExerciseLog> _selectedExercises = [];
 
+  final _sessionId = SavedWorkoutSummary.newSessionId();
+  bool _saving = false;
+
   String _feeling = 'Normal';
   double _difficulty = 5;
   bool _hasPain = false;
@@ -53,23 +57,23 @@ class _FreeWorkoutScreenState extends State<FreeWorkoutScreen> {
         .toList(growable: false);
   }
 
-  List<ExercisePerformanceLog> get _performanceLogs {
-    return _selectedExercises
-        .map((exerciseLog) {
-          return ExercisePerformanceLog(
-            exerciseName: exerciseLog.exercise.name,
-            sets: exerciseLog.sets
-                .map((setLog) {
-                  return ExerciseSetLog(
-                    kg: setLog.kgController.text.trim(),
-                    reps: setLog.repsController.text.trim(),
-                  );
-                })
-                .toList(growable: false),
-          );
-        })
-        .toList(growable: false);
-  }
+  List<ExercisePerformanceLog> get _performanceLogs => [
+    for (final (index, exerciseLog) in _selectedExercises.indexed)
+      ExercisePerformanceLog(
+        exerciseName: exerciseLog.exercise.name,
+        exerciseId: exerciseLog.exercise.id,
+        order: index + 1,
+        sets: [
+          for (final (setIndex, setLog) in exerciseLog.sets.indexed)
+            ExerciseSetLog(
+              number: setIndex + 1,
+              kg: setLog.kgController.text.trim(),
+              reps: setLog.repsController.text.trim(),
+              rir: int.tryParse(setLog.rirController.text.trim()),
+            ),
+        ],
+      ),
+  ];
 
   int get _registeredExerciseCount {
     return _performanceLogs.where((log) => log.hasData).length;
@@ -131,7 +135,7 @@ class _FreeWorkoutScreenState extends State<FreeWorkoutScreen> {
   }
 
   Future<void> _saveWorkout() async {
-    if (!_logFormKey.currentState!.validate()) return;
+    if (_saving || !_logFormKey.currentState!.validate()) return;
 
     if (_selectedExercises.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -159,14 +163,27 @@ class _FreeWorkoutScreenState extends State<FreeWorkoutScreen> {
       registeredPerformanceCount: _registeredExerciseCount,
       hasPain: _hasPain,
       savedAtText: savedAt.toString(),
-      savedAtIso: savedAt.toIso8601String(),
+      savedAtIso: savedAt.toUtc().toIso8601String(),
       workoutType: 'libre',
+      sessionId: _sessionId,
+      painNote: _painNoteController.text.trim(),
+      notes: _freeNoteController.text.trim(),
+      performanceLogs: _performanceLogs,
       registeredExerciseCount: _selectedExercises.length,
       registeredSetCount: _registeredSetCount,
     );
 
-    await LocalStorageService.saveLastWorkout(summary);
-    await LocalStorageService.saveWorkoutToHistory(summary);
+    setState(() => _saving = true);
+    try {
+      await LocalStorageService.saveWorkoutToHistory(summary);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No se pudo guardar el entrenamiento.')),
+      );
+      return;
+    }
 
     if (!mounted) return;
 
@@ -386,7 +403,7 @@ class _FreeWorkoutScreenState extends State<FreeWorkoutScreen> {
                   SizedBox(
                     height: 56,
                     child: FilledButton.icon(
-                      onPressed: _saveWorkout,
+                      onPressed: _saving ? null : _saveWorkout,
                       icon: const Icon(Icons.save_outlined),
                       label: const Text(
                         'Guardar entrenamiento',
@@ -539,7 +556,10 @@ class _SelectedExerciseCard extends StatelessWidget {
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
-                        decoration: const InputDecoration(labelText: 'kg'),
+                        decoration: const InputDecoration(
+                          labelText: 'kg',
+                          contentPadding: EdgeInsets.symmetric(horizontal: 8),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -547,7 +567,25 @@ class _SelectedExerciseCard extends StatelessWidget {
                       child: TextFormField(
                         controller: entry.value.repsController,
                         keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'reps'),
+                        decoration: const InputDecoration(
+                          labelText: 'reps',
+                          contentPadding: EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextFormField(
+                        controller: entry.value.rirController,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(3),
+                        ],
+                        decoration: const InputDecoration(
+                          labelText: 'RIR',
+                          contentPadding: EdgeInsets.symmetric(horizontal: 8),
+                        ),
                       ),
                     ),
                   ],
@@ -614,9 +652,11 @@ class _FreeWorkoutExerciseLog {
 class _FreeWorkoutSetLog {
   final kgController = TextEditingController();
   final repsController = TextEditingController();
+  final rirController = TextEditingController();
 
   void dispose() {
     kgController.dispose();
     repsController.dispose();
+    rirController.dispose();
   }
 }

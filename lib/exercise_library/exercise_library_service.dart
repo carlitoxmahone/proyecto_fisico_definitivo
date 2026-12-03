@@ -24,28 +24,36 @@ class ExerciseLibraryService {
   List<ExerciseLibraryItem> getExercisesByMuscle(String muscle) {
     final normalizedMuscle = _normalize(muscle);
 
-    return exerciseDatabase.where((exercise) {
-      return _normalize(exercise.primaryMuscle) == normalizedMuscle ||
-          exercise.secondaryMuscles
-              .any((secondary) => _normalize(secondary) == normalizedMuscle);
-    }).toList(growable: false);
+    return exerciseDatabase
+        .where((exercise) {
+          return _normalize(exercise.primaryMuscle) == normalizedMuscle ||
+              exercise.secondaryMuscles.any(
+                (secondary) => _normalize(secondary) == normalizedMuscle,
+              );
+        })
+        .toList(growable: false);
   }
 
   List<ExerciseLibraryItem> getExercisesByGoal(String goal) {
     final normalizedGoal = _normalize(goal);
 
-    return exerciseDatabase.where((exercise) {
-      return exercise.compatibleGoals
-          .any((exerciseGoal) => _normalize(exerciseGoal) == normalizedGoal);
-    }).toList(growable: false);
+    return exerciseDatabase
+        .where((exercise) {
+          return exercise.compatibleGoals.any(
+            (exerciseGoal) => _normalize(exerciseGoal) == normalizedGoal,
+          );
+        })
+        .toList(growable: false);
   }
 
   List<ExerciseLibraryItem> getExercisesByEquipment(String equipment) {
     final normalizedEquipment = _normalize(equipment);
 
-    return exerciseDatabase.where((exercise) {
-      return _normalize(exercise.equipment) == normalizedEquipment;
-    }).toList(growable: false);
+    return exerciseDatabase
+        .where((exercise) {
+          return _normalize(exercise.equipment) == normalizedEquipment;
+        })
+        .toList(growable: false);
   }
 
   List<ExerciseLibraryItem> getAlternativesFor(String exerciseId) {
@@ -75,18 +83,20 @@ class ExerciseLibraryService {
       expectedRole: workoutExercise.exerciseRole,
     );
 
-    return candidates.map((candidate) {
-      return ExerciseAlternative(
-        name: candidate.name,
-        reason: _alternativeReason(
-          candidate: candidate,
-          original: libraryExercise,
-          profile: profile,
-          expectedRole: workoutExercise.exerciseRole,
-        ),
-        techniqueNote: candidate.techniqueSteps.first,
-      );
-    }).toList(growable: false);
+    return candidates
+        .map((candidate) {
+          return ExerciseAlternative(
+            name: candidate.name,
+            reason: _alternativeReason(
+              candidate: candidate,
+              original: libraryExercise,
+              profile: profile,
+              expectedRole: workoutExercise.exerciseRole,
+            ),
+            techniqueNote: candidate.techniqueSteps.first,
+          );
+        })
+        .toList(growable: false);
   }
 
   ExerciseLibraryItem? findForWorkoutExercise(WorkoutExercise exercise) {
@@ -97,6 +107,11 @@ class ExerciseLibraryService {
       return findById(aliasId);
     }
 
+    return findByName(exercise.name);
+  }
+
+  ExerciseLibraryItem? findByName(String name) {
+    final normalizedName = _normalize(name);
     for (final item in exerciseDatabase) {
       if (_normalize(item.name) == normalizedName) {
         return item;
@@ -177,18 +192,8 @@ class ExerciseLibraryService {
     }).toList();
 
     candidates.sort((a, b) {
-      final scoreA = _candidateScore(
-        a,
-        libraryExercise,
-        profile,
-        expectedRole,
-      );
-      final scoreB = _candidateScore(
-        b,
-        libraryExercise,
-        profile,
-        expectedRole,
-      );
+      final scoreA = _candidateScore(a, libraryExercise, profile, expectedRole);
+      final scoreB = _candidateScore(b, libraryExercise, profile, expectedRole);
 
       if (scoreA != scoreB) {
         return scoreB.compareTo(scoreA);

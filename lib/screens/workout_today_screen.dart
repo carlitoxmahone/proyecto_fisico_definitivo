@@ -37,6 +37,9 @@ class _WorkoutTodayScreenState extends State<WorkoutTodayScreen> {
   final _logFormKey = GlobalKey<FormState>();
   static const _exerciseLibraryService = ExerciseLibraryService();
 
+  final _sessionId = SavedWorkoutSummary.newSessionId();
+  bool _saving = false;
+
   String _feeling = 'Normal';
   double _difficulty = 5;
   bool _hasPain = false;
@@ -47,6 +50,8 @@ class _WorkoutTodayScreenState extends State<WorkoutTodayScreen> {
   late List<WorkoutExercise> _currentExercises;
   late List<List<TextEditingController>> _kgControllers;
   late List<List<TextEditingController>> _repsControllers;
+  late List<List<TextEditingController>> _rirControllers;
+  final _previousExercises = <int, List<ExercisePerformanceLog>>{};
 
   final _painNoteController = TextEditingController();
   final _freeNoteController = TextEditingController();
@@ -54,27 +59,20 @@ class _WorkoutTodayScreenState extends State<WorkoutTodayScreen> {
   @override
   void initState() {
     super.initState();
-    _trainingRule =
-        TrainingKnowledgeService.getRuleForProfile(_trainingProfile);
+    _trainingRule = TrainingKnowledgeService.getRuleForProfile(
+      _trainingProfile,
+    );
     _currentExercises = List<WorkoutExercise>.from(widget.workout.exercises);
-    _kgControllers = _currentExercises
-        .map(
-          (exercise) => List.generate(
-            _plannedSetCount(exercise),
-            (_) => TextEditingController(),
-          ),
-        )
-        .toList();
-    _repsControllers = _currentExercises
-        .map(
-          (exercise) => List.generate(
-            _plannedSetCount(exercise),
-            (_) => TextEditingController(),
-          ),
-        )
-        .toList();
+    _kgControllers = _newSeriesControllers();
+    _repsControllers = _newSeriesControllers();
+    _rirControllers = _newSeriesControllers();
     _loadTrainingRule();
   }
+
+  List<List<TextEditingController>> _newSeriesControllers() => [
+    for (final exercise in _currentExercises)
+      List.generate(_plannedSetCount(exercise), (_) => TextEditingController()),
+  ];
 
   Future<void> _loadTrainingRule() async {
     final profile = await LocalStorageService.getTrainingProfile();
@@ -88,12 +86,11 @@ class _WorkoutTodayScreenState extends State<WorkoutTodayScreen> {
 
   @override
   void dispose() {
-    for (final controllers in _kgControllers) {
-      for (final controller in controllers) {
-        controller.dispose();
-      }
-    }
-    for (final controllers in _repsControllers) {
+    for (final controllers in [
+      ..._kgControllers,
+      ..._repsControllers,
+      ..._rirControllers,
+    ]) {
       for (final controller in controllers) {
         controller.dispose();
       }
@@ -118,25 +115,71 @@ class _WorkoutTodayScreenState extends State<WorkoutTodayScreen> {
   }
 
   List<ExercisePerformanceLog> get performanceLogs {
-    return _currentExercises.asMap().entries.map((entry) {
-      final index = entry.key;
-      final exercise = entry.value;
-
-      return ExercisePerformanceLog(
-        exerciseName: exercise.name,
-        sets: List.generate(
-          _kgControllers[index].length,
-          (setIndex) => ExerciseSetLog(
-            kg: _kgControllers[index][setIndex].text.trim(),
-            reps: _repsControllers[index][setIndex].text.trim(),
+    final logs = <ExercisePerformanceLog>[];
+    for (var index = 0; index < _currentExercises.length; index++) {
+      for (final previous
+          in _previousExercises[index] ?? const <ExercisePerformanceLog>[]) {
+        logs.add(
+          ExercisePerformanceLog(
+            exerciseName: previous.exerciseName,
+            exerciseId: previous.exerciseId,
+            order: logs.length + 1,
+            originalExerciseName: previous.originalExerciseName,
+            sets: previous.sets,
           ),
+        );
+      }
+      logs.add(_performanceAt(index, order: logs.length + 1));
+    }
+    return logs;
+  }
+
+  ExercisePerformanceLog _performanceAt(int index, {required int order}) {
+    final exercise = _currentExercises[index];
+    return ExercisePerformanceLog(
+      exerciseName: exercise.name,
+      exerciseId: _exerciseLibraryService.findByName(exercise.name)?.id,
+      order: order,
+      originalExerciseName: exercise.originalName,
+      sets: List.generate(
+        _kgControllers[index].length,
+        (setIndex) => ExerciseSetLog(
+          number: setIndex + 1,
+          kg: _kgControllers[index][setIndex].text.trim(),
+          reps: _repsControllers[index][setIndex].text.trim(),
+          rir: int.tryParse(_rirControllers[index][setIndex].text.trim()),
         ),
-      );
-    }).toList();
+      ),
+    );
+  }
+
+  void _keepPerformedSets(int index) {
+    final performed = _performanceAt(index, order: index + 1);
+    final sets = performed.sets
+        .where((set) => set.hasData || set.rir != null)
+        .toList();
+    if (sets.isEmpty) return;
+    _previousExercises
+        .putIfAbsent(index, () => [])
+        .add(
+          ExercisePerformanceLog(
+            exerciseName: performed.exerciseName,
+            exerciseId: performed.exerciseId,
+            originalExerciseName: performed.originalExerciseName,
+            sets: sets,
+          ),
+        );
+    for (final controller in [
+      ..._kgControllers[index],
+      ..._repsControllers[index],
+      ..._rirControllers[index],
+    ]) {
+      controller.clear();
+    }
   }
 
   Future<void> _completeWorkout() async {
-    if (!_logFormKey.currentState!.validate()) return;
+    if (_saving || !_logFormKey.currentState!.validate()) return;
 
     final log = WorkoutLogData(
       workoutName: widget.workout.name,
@@ -160,20 +203,38 @@ class _WorkoutTodayScreenState extends State<WorkoutTodayScreen> {
       registeredPerformanceCount: log.registeredPerformanceCount,
       hasPain: log.hasPain,
       savedAtText: savedAt.toString(),
-      savedAtIso: savedAt.toIso8601String(),
+      savedAtIso: savedAt.toUtc().toIso8601String(),
+      sessionId: _sessionId,
+      routineId: 'guiado:plan-semanal',
+      dayId: 'guiado:${widget.workout.name}',
+      painNote: log.painNote,
+      notes: log.freeNote,
+      performanceLogs: log.performanceLogs,
+      registeredExerciseCount: log.registeredPerformanceCount,
+      registeredSetCount: log.performanceLogs.fold(
+        0,
+        (count, exercise) =>
+            count + exercise.sets.where((set) => set.hasData).length,
+      ),
     );
 
-    await LocalStorageService.saveLastWorkout(summary);
-    await LocalStorageService.saveWorkoutToHistory(summary);
+    setState(() => _saving = true);
+    try {
+      await LocalStorageService.saveWorkoutToHistory(summary);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No se pudo guardar el entrenamiento.')),
+      );
+      return;
+    }
 
     if (!mounted) return;
 
-    Navigator.of(context).push(
+    Navigator.of(context).pushReplacement(
       MaterialPageRoute(
-        builder: (_) => WorkoutCompletedScreen(
-          data: widget.data,
-          log: log,
-        ),
+        builder: (_) => WorkoutCompletedScreen(data: widget.data, log: log),
       ),
     );
   }
@@ -190,11 +251,11 @@ class _WorkoutTodayScreenState extends State<WorkoutTodayScreen> {
 
   void _replaceExercise(int index) {
     final exercise = _currentExercises[index];
-    final smartAlternatives =
-        _exerciseLibraryService.getSmartAlternativesForWorkoutExercise(
-      workoutExercise: exercise,
-      profile: _trainingProfile,
-    );
+    final smartAlternatives = _exerciseLibraryService
+        .getSmartAlternativesForWorkoutExercise(
+          workoutExercise: exercise,
+          profile: _trainingProfile,
+        );
     final alternatives = smartAlternatives.isNotEmpty
         ? smartAlternatives
         : exercise.alternatives;
@@ -263,6 +324,9 @@ class _WorkoutTodayScreenState extends State<WorkoutTodayScreen> {
                     ),
                     onTap: () {
                       setState(() {
+                        if (alternative.name != exercise.name) {
+                          _keepPerformedSets(index);
+                        }
                         _currentExercises[index] = exercise.replacedBy(
                           alternative,
                           alternatives: alternatives,
@@ -291,13 +355,12 @@ class _WorkoutTodayScreenState extends State<WorkoutTodayScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final hasNightShiftText =
-        widget.data.hasNightShift ? 'Post-turno nocturno' : 'Horario estándar';
+    final hasNightShiftText = widget.data.hasNightShift
+        ? 'Post-turno nocturno'
+        : 'Horario estándar';
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.workout.name),
-      ),
+      appBar: AppBar(title: Text(widget.workout.name)),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -349,11 +412,7 @@ class _WorkoutTodayScreenState extends State<WorkoutTodayScreen> {
                       title: 'Ejercicios cambiados',
                       description:
                           'Has cambiado $replacedExercisesCount ejercicio(s) en esta sesión. La app lo tendrá en cuenta en próximas versiones.',
-                      chips: const [
-                        'Adaptación',
-                        'Seguridad',
-                        'Flexibilidad',
-                      ],
+                      chips: const ['Adaptación', 'Seguridad', 'Flexibilidad'],
                     ),
                   ],
                   const SizedBox(height: 22),
@@ -363,26 +422,23 @@ class _WorkoutTodayScreenState extends State<WorkoutTodayScreen> {
                   ),
                   const SizedBox(height: 12),
                   ..._currentExercises.asMap().entries.map(
-                        (entry) => ExerciseCard(
-                          number: entry.key + 1,
-                          exercise: entry.value,
-                          adaptedRepRange: _repRangeFor(entry.value),
-                          kgControllers: _kgControllers[entry.key],
-                          repsControllers: _repsControllers[entry.key],
-                          onReplace: () => _replaceExercise(entry.key),
-                        ),
-                      ),
+                    (entry) => ExerciseCard(
+                      number: entry.key + 1,
+                      exercise: entry.value,
+                      adaptedRepRange: _repRangeFor(entry.value),
+                      kgControllers: _kgControllers[entry.key],
+                      repsControllers: _repsControllers[entry.key],
+                      rirControllers: _rirControllers[entry.key],
+                      onReplace: () => _replaceExercise(entry.key),
+                    ),
+                  ),
                   const SizedBox(height: 18),
                   const DashboardCard(
                     icon: Icons.directions_walk_outlined,
                     title: 'Cardio suave',
                     description:
                         'Después de la fuerza: caminar 15-20 minutos a ritmo cómodo. La prioridad es crear hábito sin reventarte.',
-                    chips: [
-                      '15-20 min',
-                      'Ritmo cómodo',
-                      'Sin impacto',
-                    ],
+                    chips: ['15-20 min', 'Ritmo cómodo', 'Sin impacto'],
                   ),
                   const SizedBox(height: 18),
                   const DashboardCard(
@@ -390,11 +446,7 @@ class _WorkoutTodayScreenState extends State<WorkoutTodayScreen> {
                     title: 'Regla de seguridad',
                     description:
                         'Si aparece dolor articular raro, mareo, pinchazo fuerte o molestia que cambia tu técnica, paras el ejercicio y lo registramos para adaptarlo.',
-                    chips: [
-                      'Sin ego',
-                      'Técnica primero',
-                      'Progresión gradual',
-                    ],
+                    chips: ['Sin ego', 'Técnica primero', 'Progresión gradual'],
                   ),
                   const SizedBox(height: 24),
                   const SectionTitle(
@@ -416,14 +468,8 @@ class _WorkoutTodayScreenState extends State<WorkoutTodayScreen> {
                         value: 'Cansado',
                         child: Text('Cansado'),
                       ),
-                      DropdownMenuItem(
-                        value: 'Normal',
-                        child: Text('Normal'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'Bien',
-                        child: Text('Bien'),
-                      ),
+                      DropdownMenuItem(value: 'Normal', child: Text('Normal')),
+                      DropdownMenuItem(value: 'Bien', child: Text('Bien')),
                       DropdownMenuItem(
                         value: 'Muy bien',
                         child: Text('Muy bien'),
@@ -511,7 +557,7 @@ class _WorkoutTodayScreenState extends State<WorkoutTodayScreen> {
                   SizedBox(
                     height: 56,
                     child: FilledButton(
-                      onPressed: _completeWorkout,
+                      onPressed: _saving ? null : _completeWorkout,
                       child: const Text(
                         'Completar y ver resumen',
                         style: TextStyle(

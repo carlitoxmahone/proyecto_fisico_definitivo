@@ -1,15 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/workout_exercise.dart';
 import 'small_chip.dart';
 
 class ExerciseCard extends StatelessWidget {
   const ExerciseCard({
+    super.key,
     required this.number,
     required this.exercise,
     required this.adaptedRepRange,
     required this.kgControllers,
     required this.repsControllers,
+    required this.rirControllers,
     required this.onReplace,
   });
 
@@ -18,6 +21,7 @@ class ExerciseCard extends StatelessWidget {
   final String adaptedRepRange;
   final List<TextEditingController> kgControllers;
   final List<TextEditingController> repsControllers;
+  final List<TextEditingController> rirControllers;
   final VoidCallback onReplace;
 
   @override
@@ -56,13 +60,13 @@ class ExerciseCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (exercise.wasReplaced && exercise.originalName != null) ...[
+                  if (exercise.wasReplaced &&
+                      exercise.originalName != null) ...[
                     Text(
                       'Cambiado desde: ${exercise.originalName}',
                       style: TextStyle(
                         fontSize: 12.5,
-                        color: const Color(0xFFFFC857)
-                            .withValues(alpha: 0.85),
+                        color: const Color(0xFFFFC857).withValues(alpha: 0.85),
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -104,39 +108,62 @@ class ExerciseCard extends StatelessWidget {
                     kgControllers.length,
                     (index) => Padding(
                       padding: const EdgeInsets.only(bottom: 10),
-                      child: Row(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          SizedBox(
-                            width: 72,
-                            child: Text(
-                              'Serie ${index + 1}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
+                          Text(
+                            'Serie ${index + 1}',
+                            style: const TextStyle(fontWeight: FontWeight.w800),
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextFormField(
-                              controller: kgControllers[index],
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                decimal: true,
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextFormField(
+                                  controller: kgControllers[index],
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
+                                  decoration: const InputDecoration(
+                                    labelText: 'kg',
+                                    contentPadding: EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                  ),
+                                ),
                               ),
-                              decoration: const InputDecoration(
-                                labelText: 'kg',
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextFormField(
+                                  controller: repsControllers[index],
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(
+                                    labelText: 'reps',
+                                    contentPadding: EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextFormField(
-                              controller: repsControllers[index],
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(
-                                labelText: 'reps',
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextFormField(
+                                  controller: rirControllers[index],
+                                  keyboardType: TextInputType.number,
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.digitsOnly,
+                                    LengthLimitingTextInputFormatter(3),
+                                  ],
+                                  decoration: const InputDecoration(
+                                    labelText: 'RIR',
+                                    contentPadding: EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
+                            ],
                           ),
                         ],
                       ),
