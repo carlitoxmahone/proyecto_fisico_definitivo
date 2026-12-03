@@ -46,6 +46,31 @@ Gemelos | 3 | 10–15 | 2 | 90 s
 ''';
 
 void main() {
+  test('Reconoce el encabezado Series partido y el total en el título', () {
+    final result = WorkoutPdfParser().parse('''
+Día 1 · Empuje (lunes) · 5 series
+Serie
+Ejercicio  s  Reps.  RIR  Descanso
+Press inclinado  3  6–10  1–2  2–3 min
+Aperturas en máquina  2  12–15  1*  90 s
+* RIR 1 habitual; anotación al pie de la tabla.
+RUTINA DE ENTRENAMIENTO  1
+Progresión y seguimiento
+Ejercicio  Series  Reps.  RIR  Descanso
+Fila de ejemplo  3  6–10  1–2  2–3 min
+''');
+    final day = result.days.single;
+    expect(day.name, 'Empuje');
+    expect(day.weekday, 'lunes');
+    expect(day.effectiveSets, 5);
+    expect(day.exercises.map((exercise) => exercise.name), [
+      'Press inclinado',
+      'Aperturas en máquina',
+    ]);
+    expect(day.exercises.last.rirText, '1*');
+    expect(result.warnings, isEmpty);
+  });
+
   test('Texto representativo de V3 da 84 series efectivas', () {
     final result = WorkoutPdfParser().parse(v3Sample);
     expect(result.days.map((day) => day.ordinal), [1, 2, 3, 4, 5]);

@@ -22,6 +22,20 @@ class WorkoutPdfParser {
     caseSensitive: false,
   );
   static final _tableSeparator = RegExp(r'\s*\|\s*|\t+| {2,}');
+  static final _wrappedSeriesHeader = RegExp(
+    r'^Serie[ \t]*\r?\n[ \t]*(Ejercicios?(?: {2,}|\t+))s(?= {2,}|\t+)',
+    caseSensitive: false,
+    multiLine: true,
+  );
+  static final _daySeriesTotal = RegExp(
+    r'\s*[·:–—-]\s*\d+\s+series(?:\s+efectivas)?\s*$',
+    caseSensitive: false,
+  );
+  static final _pageFooter = RegExp(
+    r'^rutina de entrenamiento\s+\d+$',
+    caseSensitive: false,
+  );
+  static final _rirFootnote = RegExp(r'^\*\s*RIR\b', caseSensitive: false);
   static final _warmup = RegExp(
     r'\b(aproximaci[oó]n|calentamiento)\b',
     caseSensitive: false,
@@ -66,7 +80,11 @@ class WorkoutPdfParser {
     List<String>? columns;
     var tableOpen = false;
 
-    for (final raw in text.split(RegExp(r'\r\n?|\n'))) {
+    final normalizedText = text.replaceAllMapped(
+      _wrappedSeriesHeader,
+      (match) => '${match[1]}Series',
+    );
+    for (final raw in normalizedText.split(RegExp(r'\r\n?|\n'))) {
       final line = raw.replaceAll('\u00a0', ' ').trim();
       if (line.isEmpty || RegExp(r'^[-|: ]+$').hasMatch(line)) continue;
       final heading = _day.firstMatch(line);
@@ -86,6 +104,7 @@ class WorkoutPdfParser {
           () => PlannedWorkoutDay(
             ordinal: ordinal,
             name: title
+                .replaceFirst(_daySeriesTotal, '')
                 .replaceAll(_weekdayInTitle, '')
                 .replaceAll(RegExp(r'^[\s():·–—|-]+|[\s():·–—|-]+$'), ''),
             weekday: weekday,
@@ -95,7 +114,12 @@ class WorkoutPdfParser {
         tableOpen = false;
         continue;
       }
-      if (current == null) continue;
+      if (_pageFooter.hasMatch(line)) {
+        current = null;
+        tableOpen = false;
+        continue;
+      }
+      if (current == null || _rirFootnote.hasMatch(line)) continue;
       final cells = line
           .replaceFirst(RegExp(r'^\|'), '')
           .replaceFirst(RegExp(r'\|$'), '')
