@@ -616,7 +616,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 OutlinedButton(
                   onPressed: () {
                     Navigator.of(context).pushAndRemoveUntil(
-                      MaterialPageRoute(builder: (_) => const WelcomeScreen()),
+                      MaterialPageRoute(
+                        builder: (_) => WelcomeScreen(initialData: data),
+                      ),
                       (route) => false,
                     );
                   },

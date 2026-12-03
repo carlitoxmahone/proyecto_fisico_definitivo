@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../models/user_assessment_data.dart';
 import 'assessment_screen.dart';
 
 class WelcomeScreen extends StatelessWidget {
-  const WelcomeScreen({super.key});
+  const WelcomeScreen({super.key, this.initialData});
+
+  final UserAssessmentData? initialData;
 
   static const _accent = Color(0xFF00E0A4);
   static const _surface = Color(0xFF111821);
@@ -11,7 +14,7 @@ class WelcomeScreen extends StatelessWidget {
   void _goToAssessment(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => const AssessmentScreen(),
+        builder: (_) => AssessmentScreen(initialData: initialData),
       ),
     );
   }
@@ -137,7 +140,8 @@ class WelcomeScreen extends StatelessWidget {
                             SizedBox(
                               height: 52,
                               child: OutlinedButton.icon(
-                                onPressed: () => _showAccountComingSoon(context),
+                                onPressed: () =>
+                                    _showAccountComingSoon(context),
                                 icon: const Icon(Icons.lock_outline),
                                 label: const FittedBox(
                                   fit: BoxFit.scaleDown,
@@ -150,8 +154,9 @@ class WelcomeScreen extends StatelessWidget {
                                   ),
                                 ),
                                 style: OutlinedButton.styleFrom(
-                                  foregroundColor:
-                                      Colors.white.withValues(alpha: 0.88),
+                                  foregroundColor: Colors.white.withValues(
+                                    alpha: 0.88,
+                                  ),
                                   side: BorderSide(
                                     color: Colors.white.withValues(alpha: 0.14),
                                   ),
@@ -175,8 +180,9 @@ class WelcomeScreen extends StatelessWidget {
                                     style: TextStyle(
                                       fontSize: 13,
                                       height: 1.35,
-                                      color:
-                                          Colors.white.withValues(alpha: 0.52),
+                                      color: Colors.white.withValues(
+                                        alpha: 0.52,
+                                      ),
                                     ),
                                   ),
                                 ),

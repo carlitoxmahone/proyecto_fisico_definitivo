@@ -8,6 +8,7 @@ import '../models/imported_workout_routine.dart';
 import '../models/saved_habits_summary.dart';
 import '../models/saved_workout_summary.dart';
 import '../models/training_profile.dart';
+import '../models/user_assessment_data.dart';
 
 class LocalStorageService {
   static const _routinesKey = 'imported_workout_routines';
@@ -44,6 +45,19 @@ class LocalStorageService {
   static const _lastHabitsKey = 'last_habits_summary';
   static const _habitsHistoryKey = 'habits_history';
   static const _trainingProfileKey = 'training_profile';
+
+  static const _assessmentKey = 'user_assessment';
+
+  static Future<void> saveAssessment(UserAssessmentData data) =>
+      _write((prefs) => _store(prefs, _assessmentKey, data.toJson()));
+
+  static Future<UserAssessmentData?> getSavedAssessment() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    final raw = prefs.getString(_assessmentKey);
+    if (raw == null) return null;
+    return UserAssessmentData.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+  }
 
   static Future<void> saveTrainingProfile(TrainingProfile profile) async {
     final prefs = await SharedPreferences.getInstance();

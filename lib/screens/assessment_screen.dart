@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../models/user_assessment_data.dart';
+import '../services/local_storage_service.dart';
 import '../widgets/section_title.dart';
 import 'diagnosis_screen.dart';
 
 class AssessmentScreen extends StatefulWidget {
-  const AssessmentScreen({super.key});
+  const AssessmentScreen({super.key, this.initialData});
+
+  final UserAssessmentData? initialData;
 
   @override
   State<AssessmentScreen> createState() => _AssessmentScreenState();
@@ -14,16 +17,31 @@ class AssessmentScreen extends StatefulWidget {
 class _AssessmentScreenState extends State<AssessmentScreen> {
   final _formKey = GlobalKey<FormState>();
 
-  final _nameController = TextEditingController(text: 'Carlos');
-  final _ageController = TextEditingController(text: '35');
-  final _heightController = TextEditingController(text: '170');
-  final _weightController = TextEditingController(text: '87');
-  final _waistController = TextEditingController(text: '108');
-  final _trainingDaysController = TextEditingController(text: '5');
+  late final _nameController = TextEditingController(
+    text: widget.initialData?.name ?? 'Carlos',
+  );
+  late final _ageController = TextEditingController(
+    text: widget.initialData?.age ?? '35',
+  );
+  late final _heightController = TextEditingController(
+    text: widget.initialData?.heightCm ?? '170',
+  );
+  late final _weightController = TextEditingController(
+    text: widget.initialData?.weightKg ?? '87',
+  );
+  late final _waistController = TextEditingController(
+    text: widget.initialData?.waistCm ?? '108',
+  );
+  late final _trainingDaysController = TextEditingController(
+    text: widget.initialData?.trainingDays ?? '5',
+  );
 
-  String _currentGoal = 'Recomposición corporal';
-  String _visualGoal = 'Grande y musculoso';
-  bool _hasNightShift = true;
+  late String _currentGoal =
+      widget.initialData?.currentGoal ?? 'Recomposición corporal';
+  late String _visualGoal =
+      widget.initialData?.visualGoal ?? 'Grande y musculoso';
+  late bool _hasNightShift = widget.initialData?.hasNightShift ?? true;
+  bool _saving = false;
 
   @override
   void dispose() {
@@ -36,8 +54,8 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
     super.dispose();
   }
 
-  void _generateDiagnosis() {
-    if (!_formKey.currentState!.validate()) return;
+  Future<void> _generateDiagnosis() async {
+    if (_saving || !_formKey.currentState!.validate()) return;
 
     final data = UserAssessmentData(
       name: _nameController.text.trim(),
@@ -51,11 +69,26 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
       hasNightShift: _hasNightShift,
     );
 
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => DiagnosisScreen(data: data),
-      ),
-    );
+    setState(() => _saving = true);
+    try {
+      await LocalStorageService.saveAssessment(data);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No se pudo guardar la evaluación. Inténtalo de nuevo.',
+          ),
+        ),
+      );
+      return;
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+    if (!mounted) return;
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => DiagnosisScreen(data: data)));
   }
 
   String? _requiredNumberValidator(String? value) {
@@ -82,9 +115,7 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Evaluación inicial'),
-      ),
+      appBar: AppBar(title: const Text('Evaluación inicial')),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -296,7 +327,7 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
                   SizedBox(
                     height: 56,
                     child: FilledButton(
-                      onPressed: _generateDiagnosis,
+                      onPressed: _saving ? null : _generateDiagnosis,
                       child: const Text(
                         'Generar diagnóstico',
                         style: TextStyle(
@@ -320,4 +351,3 @@ class _AssessmentScreenState extends State<AssessmentScreen> {
     );
   }
 }
-
