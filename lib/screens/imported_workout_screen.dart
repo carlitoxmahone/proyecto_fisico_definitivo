@@ -8,6 +8,8 @@ import '../models/imported_workout_draft.dart';
 import '../models/imported_workout_routine.dart';
 import '../models/saved_workout_summary.dart';
 import '../services/local_storage_service.dart';
+import '../services/rest_countdown.dart';
+import '../widgets/workout_rest_layout.dart';
 import 'exercise_history_screen.dart';
 
 class ImportedWorkoutScreen extends StatefulWidget {
@@ -41,11 +43,13 @@ class _ImportedWorkoutScreenState extends State<ImportedWorkoutScreen> {
       ),
   ];
   final _form = GlobalKey<FormState>();
+  final _rest = RestCountdown();
   bool _dirty = false;
   bool _busy = false;
 
   @override
   void dispose() {
+    _rest.dispose();
     _notes.dispose();
     for (final exercise in _exercises) {
       exercise.dispose();
@@ -244,106 +248,110 @@ class _ImportedWorkoutScreenState extends State<ImportedWorkoutScreen> {
     },
     child: Scaffold(
       appBar: AppBar(title: Text('Día ${_day.ordinal} · ${_day.name}')),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 820),
-          child: Form(
-            key: _form,
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                Text(
-                  widget.routine.name,
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                if (_busy) const LinearProgressIndicator(),
-                for (final exercise in _exercises)
-                  Card(
-                    key: ObjectKey(exercise),
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            exercise.name,
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          if (exercise.name != exercise.plan.name)
-                            Text('Sustituye a ${exercise.plan.name}'),
-                          Text(
-                            [
-                              if (exercise.plan.setsText.isNotEmpty)
-                                '${exercise.plan.setsText} series',
-                              if (exercise.plan.repsText.isNotEmpty)
-                                '${exercise.plan.repsText} reps',
-                              if (exercise.plan.rirText.isNotEmpty)
-                                'Objetivo RIR ${exercise.plan.rirText}',
-                              if (exercise.plan.restText.isNotEmpty)
-                                'Descanso ${exercise.plan.restText}',
-                            ].join(' · '),
-                          ),
-                          if (exercise.plan.notes.isNotEmpty)
-                            Text(exercise.plan.notes),
-                          if (exercise.plan.unresolved.isNotEmpty)
+      body: WorkoutRestLayout(
+        countdown: _rest,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 820),
+            child: Form(
+              key: _form,
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Text(
+                    widget.routine.name,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  if (_busy) const LinearProgressIndicator(),
+                  for (final exercise in _exercises)
+                    Card(
+                      key: ObjectKey(exercise),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                             Text(
-                              'Objetivos por revisar: ${exercise.plan.unresolved.join(', ')}',
+                              exercise.name,
+                              style: Theme.of(context).textTheme.titleMedium,
                             ),
-                          Wrap(
-                            children: [
-                              TextButton(
-                                onPressed: _busy
-                                    ? null
-                                    : () => _history(exercise),
-                                child: const Text('Cargas anteriores'),
+                            if (exercise.name != exercise.plan.name)
+                              Text('Sustituye a ${exercise.plan.name}'),
+                            Text(
+                              [
+                                if (exercise.plan.setsText.isNotEmpty)
+                                  '${exercise.plan.setsText} series',
+                                if (exercise.plan.repsText.isNotEmpty)
+                                  '${exercise.plan.repsText} reps',
+                                if (exercise.plan.rirText.isNotEmpty)
+                                  'Objetivo RIR ${exercise.plan.rirText}',
+                                if (exercise.plan.restText.isNotEmpty)
+                                  'Descanso ${exercise.plan.restText}',
+                              ].join(' · '),
+                            ),
+                            if (exercise.plan.notes.isNotEmpty)
+                              Text(exercise.plan.notes),
+                            if (exercise.plan.unresolved.isNotEmpty)
+                              Text(
+                                'Objetivos por revisar: ${exercise.plan.unresolved.join(', ')}',
                               ),
-                              TextButton(
-                                onPressed: _busy
-                                    ? null
-                                    : () => _replace(exercise),
-                                child: const Text('Sustituir'),
-                              ),
-                            ],
-                          ),
-                          for (final set in exercise.sets) _seriesRow(set),
-                          TextButton.icon(
-                            onPressed: _busy
-                                ? null
-                                : () => setState(() {
-                                    exercise.sets.add(
-                                      _EditableSet(
-                                        (exercise.sets.lastOrNull?.number ??
-                                                0) +
-                                            1,
-                                      ),
-                                    );
-                                    _dirty = true;
-                                  }),
-                            icon: const Icon(Icons.add),
-                            label: const Text('Añadir serie'),
-                          ),
-                        ],
+                            Wrap(
+                              children: [
+                                TextButton(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _history(exercise),
+                                  child: const Text('Cargas anteriores'),
+                                ),
+                                TextButton(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _replace(exercise),
+                                  child: const Text('Sustituir'),
+                                ),
+                              ],
+                            ),
+                            for (final set in exercise.sets)
+                              _seriesRow(exercise, set),
+                            TextButton.icon(
+                              onPressed: _busy
+                                  ? null
+                                  : () => setState(() {
+                                      exercise.sets.add(
+                                        _EditableSet(
+                                          (exercise.sets.lastOrNull?.number ??
+                                                  0) +
+                                              1,
+                                        ),
+                                      );
+                                      _dirty = true;
+                                    }),
+                              icon: const Icon(Icons.add),
+                              label: const Text('Añadir serie'),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    enabled: !_busy,
+                    controller: _notes,
+                    decoration: const InputDecoration(
+                      labelText: 'Notas de la sesión',
+                    ),
+                    onChanged: (_) => _changed(),
                   ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  enabled: !_busy,
-                  controller: _notes,
-                  decoration: const InputDecoration(
-                    labelText: 'Notas de la sesión',
+                  OutlinedButton(
+                    onPressed: _busy ? null : () => _save(finish: false),
+                    child: const Text('Guardar progreso'),
                   ),
-                  onChanged: (_) => _changed(),
-                ),
-                OutlinedButton(
-                  onPressed: _busy ? null : () => _save(finish: false),
-                  child: const Text('Guardar progreso'),
-                ),
-                FilledButton(
-                  onPressed: _busy ? null : () => _save(finish: true),
-                  child: const Text('Finalizar sesión'),
-                ),
-              ],
+                  FilledButton(
+                    onPressed: _busy ? null : () => _save(finish: true),
+                    child: const Text('Finalizar sesión'),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -351,7 +359,17 @@ class _ImportedWorkoutScreenState extends State<ImportedWorkoutScreen> {
     ),
   );
 
-  Widget _seriesRow(_EditableSet set) => Padding(
+  void _recordRest(_EditableExercise exercise, _EditableSet set) {
+    if (set.previouslyRecorded) return;
+    _rest.record(
+      set,
+      set.log,
+      exerciseName: exercise.name,
+      seconds: exercise.plan.restSeconds?.min ?? RestCountdown.defaultSeconds,
+    );
+  }
+
+  Widget _seriesRow(_EditableExercise exercise, _EditableSet set) => Padding(
     key: ObjectKey(set),
     padding: const EdgeInsets.only(bottom: 12),
     child: Column(
@@ -372,6 +390,7 @@ class _ImportedWorkoutScreenState extends State<ImportedWorkoutScreen> {
             Expanded(
               child: _numberField(
                 'kg',
+                onChanged: () => _recordRest(exercise, set),
                 set.kg,
                 decimal: true,
                 validator: (_) {
@@ -386,6 +405,7 @@ class _ImportedWorkoutScreenState extends State<ImportedWorkoutScreen> {
             Expanded(
               child: _numberField(
                 'Reps',
+                onChanged: () => _recordRest(exercise, set),
                 set.reps,
                 validator: (_) {
                   final reps = set.log.repetitions;
@@ -429,6 +449,7 @@ class _ImportedWorkoutScreenState extends State<ImportedWorkoutScreen> {
     String label,
     TextEditingController controller, {
     bool decimal = false,
+    VoidCallback? onChanged,
     required FormFieldValidator<String> validator,
   }) => TextFormField(
     enabled: !_busy,
@@ -438,7 +459,10 @@ class _ImportedWorkoutScreenState extends State<ImportedWorkoutScreen> {
       contentPadding: const EdgeInsets.symmetric(horizontal: 8),
     ),
     keyboardType: TextInputType.numberWithOptions(decimal: decimal),
-    onChanged: (_) => _changed(),
+    onChanged: (_) {
+      _changed();
+      onChanged?.call();
+    },
     validator: validator,
   );
 }
@@ -481,7 +505,8 @@ class _EditableSet {
       reps = TextEditingController(text: saved?.reps),
       rir = TextEditingController(text: saved?.rir?.toString()),
       notes = TextEditingController(text: saved?.notes),
-      completed = saved?.status == ExerciseSetStatus.completed;
+      completed = saved?.status == ExerciseSetStatus.completed,
+      previouslyRecorded = saved?.hasWeightAndReps ?? false;
 
   final int number;
   final TextEditingController kg;
@@ -489,6 +514,7 @@ class _EditableSet {
   final TextEditingController rir;
   final TextEditingController notes;
   bool completed;
+  final bool previouslyRecorded;
 
   bool get hasInput =>
       completed ||

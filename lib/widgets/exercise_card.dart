@@ -14,6 +14,7 @@ class ExerciseCard extends StatelessWidget {
     required this.repsControllers,
     required this.rirControllers,
     required this.onReplace,
+    required this.onSetChanged,
   });
 
   final int number;
@@ -23,6 +24,7 @@ class ExerciseCard extends StatelessWidget {
   final List<TextEditingController> repsControllers;
   final List<TextEditingController> rirControllers;
   final VoidCallback onReplace;
+  final ValueChanged<int> onSetChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -121,6 +123,7 @@ class ExerciseCard extends StatelessWidget {
                               Expanded(
                                 child: TextFormField(
                                   controller: kgControllers[index],
+                                  onChanged: (_) => onSetChanged(index),
                                   keyboardType:
                                       const TextInputType.numberWithOptions(
                                         decimal: true,
@@ -137,6 +140,7 @@ class ExerciseCard extends StatelessWidget {
                               Expanded(
                                 child: TextFormField(
                                   controller: repsControllers[index],
+                                  onChanged: (_) => onSetChanged(index),
                                   keyboardType: TextInputType.number,
                                   decoration: const InputDecoration(
                                     labelText: 'reps',

@@ -8,6 +8,8 @@ import '../models/exercise_set_log.dart';
 import '../models/saved_workout_summary.dart';
 import '../models/user_assessment_data.dart';
 import '../services/local_storage_service.dart';
+import '../services/rest_countdown.dart';
+import '../widgets/workout_rest_layout.dart';
 import '../widgets/dashboard_card.dart';
 import '../widgets/section_title.dart';
 import '../widgets/slider_card.dart';
@@ -24,6 +26,7 @@ class FreeWorkoutScreen extends StatefulWidget {
 class _FreeWorkoutScreenState extends State<FreeWorkoutScreen> {
   static const _exerciseLibraryService = ExerciseLibraryService();
   final _logFormKey = GlobalKey<FormState>();
+  final _rest = RestCountdown();
   final _painNoteController = TextEditingController();
   final _freeNoteController = TextEditingController();
   final _searchController = TextEditingController();
@@ -65,12 +68,7 @@ class _FreeWorkoutScreenState extends State<FreeWorkoutScreen> {
         order: index + 1,
         sets: [
           for (final (setIndex, setLog) in exerciseLog.sets.indexed)
-            ExerciseSetLog(
-              number: setIndex + 1,
-              kg: setLog.kgController.text.trim(),
-              reps: setLog.repsController.text.trim(),
-              rir: int.tryParse(setLog.rirController.text.trim()),
-            ),
+            setLog.log(setIndex + 1),
         ],
       ),
   ];
@@ -87,6 +85,7 @@ class _FreeWorkoutScreenState extends State<FreeWorkoutScreen> {
 
   @override
   void dispose() {
+    _rest.dispose();
     for (final exerciseLog in _selectedExercises) {
       exerciseLog.dispose();
     }
@@ -207,219 +206,238 @@ class _FreeWorkoutScreenState extends State<FreeWorkoutScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Entrenamiento libre')),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 840),
-            child: Form(
-              key: _logFormKey,
-              child: ListView(
-                padding: const EdgeInsets.all(24),
-                children: [
-                  const Text(
-                    'Entrenamiento libre',
-                    style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Elige los ejercicios que hagas hoy y registra tus series.',
-                    style: TextStyle(
-                      fontSize: 16,
-                      height: 1.45,
-                      color: Colors.white.withValues(alpha: 0.72),
-                    ),
-                  ),
-                  const SizedBox(height: 22),
-                  DashboardCard(
-                    icon: Icons.add_task_outlined,
-                    title: 'Sesión sin plan cerrado',
-                    description:
-                        'Añade ejercicios desde la biblioteca, apunta kg y reps, y guarda el entrenamiento en el historial.',
-                    chips: [
-                      '${_selectedExercises.length} ejercicios',
-                      'Series: $_registeredSetCount',
-                      'Cardio ${_cardioCompleted ? 'sí' : 'no'}',
-                    ],
-                  ),
-                  const SizedBox(height: 22),
-                  const SectionTitle(
-                    icon: Icons.search_outlined,
-                    title: 'Elegir ejercicios',
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _searchController,
-                    decoration: const InputDecoration(
-                      labelText: 'Buscar en la biblioteca',
-                      hintText: 'Ejercicio, músculo, material o rol',
-                      prefixIcon: Icon(Icons.search),
-                    ),
-                    onChanged: (value) {
-                      setState(() => _searchText = value);
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  ..._filteredExercises
-                      .take(8)
-                      .map(
-                        (exercise) => _ExercisePickerTile(
-                          exercise: exercise,
-                          isAdded: _selectedExercises.any(
-                            (log) => log.exercise.id == exercise.id,
-                          ),
-                          onAdd: () => _addExercise(exercise),
-                        ),
-                      ),
-                  const SizedBox(height: 22),
-                  const SectionTitle(
-                    icon: Icons.fitness_center_outlined,
-                    title: 'Ejercicios añadidos',
-                  ),
-                  const SizedBox(height: 12),
-                  if (_selectedExercises.isEmpty)
-                    Card(
-                      color: const Color(0xFF121821),
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(18),
-                        side: BorderSide(
-                          color: Colors.white.withValues(alpha: 0.08),
-                        ),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(18),
-                        child: Text(
-                          'Todavía no has añadido ejercicios. Busca arriba y pulsa Añadir.',
-                          style: TextStyle(
-                            height: 1.4,
-                            color: Colors.white.withValues(alpha: 0.72),
-                          ),
-                        ),
-                      ),
-                    )
-                  else
-                    ..._selectedExercises.asMap().entries.map(
-                      (entry) => _SelectedExerciseCard(
-                        index: entry.key,
-                        exerciseLog: entry.value,
-                        onAddSet: () => _addSet(entry.key),
-                        onRemove: () => _removeExercise(entry.key),
+      body: WorkoutRestLayout(
+        countdown: _rest,
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 840),
+              child: Form(
+                key: _logFormKey,
+                child: ListView(
+                  padding: const EdgeInsets.all(24),
+                  children: [
+                    const Text(
+                      'Entrenamiento libre',
+                      style: TextStyle(
+                        fontSize: 32,
+                        fontWeight: FontWeight.w900,
                       ),
                     ),
-                  const SizedBox(height: 24),
-                  const SectionTitle(
-                    icon: Icons.edit_note_outlined,
-                    title: 'Datos finales',
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    initialValue: _feeling,
-                    decoration: const InputDecoration(
-                      labelText: 'Sensación general',
-                    ),
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'Muy mal',
-                        child: Text('Muy mal'),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Elige los ejercicios que hagas hoy y registra tus series.',
+                      style: TextStyle(
+                        fontSize: 16,
+                        height: 1.45,
+                        color: Colors.white.withValues(alpha: 0.72),
                       ),
-                      DropdownMenuItem(
-                        value: 'Cansado',
-                        child: Text('Cansado'),
-                      ),
-                      DropdownMenuItem(value: 'Normal', child: Text('Normal')),
-                      DropdownMenuItem(value: 'Bien', child: Text('Bien')),
-                      DropdownMenuItem(
-                        value: 'Muy bien',
-                        child: Text('Muy bien'),
-                      ),
-                    ],
-                    onChanged: (value) {
-                      if (value == null) return;
-                      setState(() => _feeling = value);
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  SliderCard(
-                    title: 'Dificultad percibida',
-                    value: _difficulty,
-                    label: '${_difficulty.round()}/10',
-                    min: 1,
-                    max: 10,
-                    divisions: 9,
-                    onChanged: (value) {
-                      setState(() => _difficulty = value);
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  SwitchListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                    value: _cardioCompleted,
-                    activeThumbColor: const Color(0xFF00E0A4),
-                    title: const Text(
-                      'Cardio completado',
-                      style: TextStyle(fontWeight: FontWeight.w800),
                     ),
-                    onChanged: (value) {
-                      setState(() => _cardioCompleted = value);
-                    },
-                  ),
-                  SwitchListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                    value: _hasPain,
-                    activeThumbColor: const Color(0xFFFFC857),
-                    title: const Text(
-                      'He notado dolor o molestia',
-                      style: TextStyle(fontWeight: FontWeight.w800),
+                    const SizedBox(height: 22),
+                    DashboardCard(
+                      icon: Icons.add_task_outlined,
+                      title: 'Sesión sin plan cerrado',
+                      description:
+                          'Añade ejercicios desde la biblioteca, apunta kg y reps, y guarda el entrenamiento en el historial.',
+                      chips: [
+                        '${_selectedExercises.length} ejercicios',
+                        'Series: $_registeredSetCount',
+                        'Cardio ${_cardioCompleted ? 'sí' : 'no'}',
+                      ],
                     ),
-                    onChanged: (value) {
-                      setState(() => _hasPain = value);
-                    },
-                  ),
-                  if (_hasPain) ...[
-                    const SizedBox(height: 10),
-                    TextFormField(
-                      controller: _painNoteController,
-                      validator: _painValidator,
-                      minLines: 2,
-                      maxLines: 4,
+                    const SizedBox(height: 22),
+                    const SectionTitle(
+                      icon: Icons.search_outlined,
+                      title: 'Elegir ejercicios',
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _searchController,
                       decoration: const InputDecoration(
-                        labelText: 'Dónde has notado la molestia',
-                        hintText: 'Ejemplo: rodilla derecha en prensa',
+                        labelText: 'Buscar en la biblioteca',
+                        hintText: 'Ejercicio, músculo, material o rol',
+                        prefixIcon: Icon(Icons.search),
                       ),
+                      onChanged: (value) {
+                        setState(() => _searchText = value);
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    ..._filteredExercises
+                        .take(8)
+                        .map(
+                          (exercise) => _ExercisePickerTile(
+                            exercise: exercise,
+                            isAdded: _selectedExercises.any(
+                              (log) => log.exercise.id == exercise.id,
+                            ),
+                            onAdd: () => _addExercise(exercise),
+                          ),
+                        ),
+                    const SizedBox(height: 22),
+                    const SectionTitle(
+                      icon: Icons.fitness_center_outlined,
+                      title: 'Ejercicios añadidos',
+                    ),
+                    const SizedBox(height: 12),
+                    if (_selectedExercises.isEmpty)
+                      Card(
+                        color: const Color(0xFF121821),
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                          side: BorderSide(
+                            color: Colors.white.withValues(alpha: 0.08),
+                          ),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(18),
+                          child: Text(
+                            'Todavía no has añadido ejercicios. Busca arriba y pulsa Añadir.',
+                            style: TextStyle(
+                              height: 1.4,
+                              color: Colors.white.withValues(alpha: 0.72),
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      ..._selectedExercises.asMap().entries.map(
+                        (entry) => _SelectedExerciseCard(
+                          index: entry.key,
+                          exerciseLog: entry.value,
+                          onAddSet: () => _addSet(entry.key),
+                          onSetChanged: (setIndex) {
+                            final exercise = entry.value;
+                            final set = exercise.sets[setIndex];
+                            _rest.record(
+                              set,
+                              set.log(setIndex + 1),
+                              exerciseName: exercise.exercise.name,
+                              seconds: RestCountdown.defaultSeconds,
+                            );
+                          },
+                          onRemove: () => _removeExercise(entry.key),
+                        ),
+                      ),
+                    const SizedBox(height: 24),
+                    const SectionTitle(
+                      icon: Icons.edit_note_outlined,
+                      title: 'Datos finales',
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: _feeling,
+                      decoration: const InputDecoration(
+                        labelText: 'Sensación general',
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'Muy mal',
+                          child: Text('Muy mal'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Cansado',
+                          child: Text('Cansado'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Normal',
+                          child: Text('Normal'),
+                        ),
+                        DropdownMenuItem(value: 'Bien', child: Text('Bien')),
+                        DropdownMenuItem(
+                          value: 'Muy bien',
+                          child: Text('Muy bien'),
+                        ),
+                      ],
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setState(() => _feeling = value);
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    SliderCard(
+                      title: 'Dificultad percibida',
+                      value: _difficulty,
+                      label: '${_difficulty.round()}/10',
+                      min: 1,
+                      max: 10,
+                      divisions: 9,
+                      onChanged: (value) {
+                        setState(() => _difficulty = value);
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    SwitchListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      value: _cardioCompleted,
+                      activeThumbColor: const Color(0xFF00E0A4),
+                      title: const Text(
+                        'Cardio completado',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      onChanged: (value) {
+                        setState(() => _cardioCompleted = value);
+                      },
+                    ),
+                    SwitchListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      value: _hasPain,
+                      activeThumbColor: const Color(0xFFFFC857),
+                      title: const Text(
+                        'He notado dolor o molestia',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      onChanged: (value) {
+                        setState(() => _hasPain = value);
+                      },
+                    ),
+                    if (_hasPain) ...[
+                      const SizedBox(height: 10),
+                      TextFormField(
+                        controller: _painNoteController,
+                        validator: _painValidator,
+                        minLines: 2,
+                        maxLines: 4,
+                        decoration: const InputDecoration(
+                          labelText: 'Dónde has notado la molestia',
+                          hintText: 'Ejemplo: rodilla derecha en prensa',
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: _freeNoteController,
+                      minLines: 3,
+                      maxLines: 5,
+                      decoration: const InputDecoration(
+                        labelText: 'Nota libre',
+                        hintText:
+                            'Ejemplo: entreno corto, buena técnica y descansos largos.',
+                      ),
+                    ),
+                    const SizedBox(height: 28),
+                    SizedBox(
+                      height: 56,
+                      child: FilledButton.icon(
+                        onPressed: _saving ? null : _saveWorkout,
+                        icon: const Icon(Icons.save_outlined),
+                        label: const Text(
+                          'Guardar entrenamiento',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    OutlinedButton(
+                      onPressed: () => Navigator.of(context).pop(false),
+                      child: const Text('Volver sin guardar'),
                     ),
                   ],
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _freeNoteController,
-                    minLines: 3,
-                    maxLines: 5,
-                    decoration: const InputDecoration(
-                      labelText: 'Nota libre',
-                      hintText:
-                          'Ejemplo: entreno corto, buena técnica y descansos largos.',
-                    ),
-                  ),
-                  const SizedBox(height: 28),
-                  SizedBox(
-                    height: 56,
-                    child: FilledButton.icon(
-                      onPressed: _saving ? null : _saveWorkout,
-                      icon: const Icon(Icons.save_outlined),
-                      label: const Text(
-                        'Guardar entrenamiento',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(false),
-                    child: const Text('Volver sin guardar'),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -474,12 +492,14 @@ class _SelectedExerciseCard extends StatelessWidget {
     required this.index,
     required this.exerciseLog,
     required this.onAddSet,
+    required this.onSetChanged,
     required this.onRemove,
   });
 
   final int index;
   final _FreeWorkoutExerciseLog exerciseLog;
   final VoidCallback onAddSet;
+  final ValueChanged<int> onSetChanged;
   final VoidCallback onRemove;
 
   @override
@@ -553,6 +573,7 @@ class _SelectedExerciseCard extends StatelessWidget {
                     Expanded(
                       child: TextFormField(
                         controller: entry.value.kgController,
+                        onChanged: (_) => onSetChanged(entry.key),
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
@@ -566,6 +587,7 @@ class _SelectedExerciseCard extends StatelessWidget {
                     Expanded(
                       child: TextFormField(
                         controller: entry.value.repsController,
+                        onChanged: (_) => onSetChanged(entry.key),
                         keyboardType: TextInputType.number,
                         decoration: const InputDecoration(
                           labelText: 'reps',
@@ -653,6 +675,13 @@ class _FreeWorkoutSetLog {
   final kgController = TextEditingController();
   final repsController = TextEditingController();
   final rirController = TextEditingController();
+
+  ExerciseSetLog log(int number) => ExerciseSetLog(
+    number: number,
+    kg: kgController.text.trim(),
+    reps: repsController.text.trim(),
+    rir: int.tryParse(rirController.text.trim()),
+  );
 
   void dispose() {
     kgController.dispose();

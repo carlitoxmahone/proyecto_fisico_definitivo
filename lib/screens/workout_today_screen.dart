@@ -5,6 +5,7 @@ import '../knowledge/training_goal_rules.dart';
 import '../knowledge/training_knowledge_service.dart';
 import '../models/exercise_performance_log.dart';
 import '../models/exercise_set_log.dart';
+import '../models/imported_workout_routine.dart';
 import '../models/saved_workout_summary.dart';
 import '../models/training_profile.dart';
 import '../models/user_assessment_data.dart';
@@ -12,6 +13,8 @@ import '../models/workout_exercise.dart';
 import '../models/workout_log_data.dart';
 import '../models/workout_template.dart';
 import '../services/local_storage_service.dart';
+import '../services/rest_countdown.dart';
+import '../widgets/workout_rest_layout.dart';
 import '../widgets/dashboard_card.dart';
 import '../widgets/exercise_card.dart';
 import '../widgets/section_title.dart';
@@ -35,6 +38,7 @@ class WorkoutTodayScreen extends StatefulWidget {
 
 class _WorkoutTodayScreenState extends State<WorkoutTodayScreen> {
   final _logFormKey = GlobalKey<FormState>();
+  final _rest = RestCountdown();
   static const _exerciseLibraryService = ExerciseLibraryService();
 
   final _sessionId = SavedWorkoutSummary.newSessionId();
@@ -86,6 +90,7 @@ class _WorkoutTodayScreenState extends State<WorkoutTodayScreen> {
 
   @override
   void dispose() {
+    _rest.dispose();
     for (final controllers in [
       ..._kgControllers,
       ..._repsControllers,
@@ -150,6 +155,22 @@ class _WorkoutTodayScreenState extends State<WorkoutTodayScreen> {
           rir: int.tryParse(_rirControllers[index][setIndex].text.trim()),
         ),
       ),
+    );
+  }
+
+  void _recordRest(int exerciseIndex, int setIndex) {
+    final exercise = _currentExercises[exerciseIndex];
+    _rest.record(
+      (exerciseIndex, exercise, setIndex),
+      ExerciseSetLog(
+        number: setIndex + 1,
+        kg: _kgControllers[exerciseIndex][setIndex].text,
+        reps: _repsControllers[exerciseIndex][setIndex].text,
+      ),
+      exerciseName: exercise.name,
+      seconds:
+          WorkoutTargetRange.parseRestSeconds(exercise.rest)?.min ??
+          RestCountdown.defaultSeconds,
     );
   }
 
@@ -361,218 +382,234 @@ class _WorkoutTodayScreenState extends State<WorkoutTodayScreen> {
 
     return Scaffold(
       appBar: AppBar(title: Text(widget.workout.name)),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 840),
-            child: Form(
-              key: _logFormKey,
-              child: ListView(
-                padding: const EdgeInsets.all(24),
-                children: [
-                  Text(
-                    widget.workout.name,
-                    style: const TextStyle(
-                      fontSize: 32,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -0.8,
+      body: WorkoutRestLayout(
+        countdown: _rest,
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 840),
+              child: Form(
+                key: _logFormKey,
+                child: ListView(
+                  padding: const EdgeInsets.all(24),
+                  children: [
+                    Text(
+                      widget.workout.name,
+                      style: const TextStyle(
+                        fontSize: 32,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.8,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    widget.workout.focus,
-                    style: TextStyle(
-                      fontSize: 16,
-                      height: 1.45,
-                      color: Colors.white.withValues(alpha: 0.72),
+                    const SizedBox(height: 8),
+                    Text(
+                      widget.workout.focus,
+                      style: TextStyle(
+                        fontSize: 16,
+                        height: 1.45,
+                        color: Colors.white.withValues(alpha: 0.72),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 22),
-                  WorkoutSummaryCard(
-                    goal: widget.data.currentGoal,
-                    schedule: hasNightShiftText,
-                    workoutName: widget.workout.subtitle,
-                  ),
-                  const SizedBox(height: 14),
-                  DashboardCard(
-                    icon: Icons.psychology_alt_outlined,
-                    title: 'Modo de entrenamiento',
-                    description:
-                        'Objetivo: ${_trainingProfile.goal} · ${_trainingProfile.level}. Principales: ${_trainingRule.mainRepRange} reps. Accesorios: ${_trainingRule.accessoryRepRange} reps. Enfoque: ${_trainingRule.priority}. Progresión: ${_trainingRule.progressionMethod}. Seguridad: ${_trainingRule.safetyNotes}.',
-                    chips: [
-                      _trainingRule.loadFocus,
-                      _trainingRule.restRecommendation,
-                      'Fuentes: ${_trainingRule.sourceIds.length}',
-                    ],
-                  ),
-                  if (replacedExercisesCount > 0) ...[
+                    const SizedBox(height: 22),
+                    WorkoutSummaryCard(
+                      goal: widget.data.currentGoal,
+                      schedule: hasNightShiftText,
+                      workoutName: widget.workout.subtitle,
+                    ),
                     const SizedBox(height: 14),
                     DashboardCard(
-                      icon: Icons.swap_horiz,
-                      title: 'Ejercicios cambiados',
+                      icon: Icons.psychology_alt_outlined,
+                      title: 'Modo de entrenamiento',
                       description:
-                          'Has cambiado $replacedExercisesCount ejercicio(s) en esta sesión. La app lo tendrá en cuenta en próximas versiones.',
-                      chips: const ['Adaptación', 'Seguridad', 'Flexibilidad'],
+                          'Objetivo: ${_trainingProfile.goal} · ${_trainingProfile.level}. Principales: ${_trainingRule.mainRepRange} reps. Accesorios: ${_trainingRule.accessoryRepRange} reps. Enfoque: ${_trainingRule.priority}. Progresión: ${_trainingRule.progressionMethod}. Seguridad: ${_trainingRule.safetyNotes}.',
+                      chips: [
+                        _trainingRule.loadFocus,
+                        _trainingRule.restRecommendation,
+                        'Fuentes: ${_trainingRule.sourceIds.length}',
+                      ],
                     ),
-                  ],
-                  const SizedBox(height: 22),
-                  const SectionTitle(
-                    icon: Icons.fitness_center_outlined,
-                    title: 'Ejercicios',
-                  ),
-                  const SizedBox(height: 12),
-                  ..._currentExercises.asMap().entries.map(
-                    (entry) => ExerciseCard(
-                      number: entry.key + 1,
-                      exercise: entry.value,
-                      adaptedRepRange: _repRangeFor(entry.value),
-                      kgControllers: _kgControllers[entry.key],
-                      repsControllers: _repsControllers[entry.key],
-                      rirControllers: _rirControllers[entry.key],
-                      onReplace: () => _replaceExercise(entry.key),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  const DashboardCard(
-                    icon: Icons.directions_walk_outlined,
-                    title: 'Cardio suave',
-                    description:
-                        'Después de la fuerza: caminar 15-20 minutos a ritmo cómodo. La prioridad es crear hábito sin reventarte.',
-                    chips: ['15-20 min', 'Ritmo cómodo', 'Sin impacto'],
-                  ),
-                  const SizedBox(height: 18),
-                  const DashboardCard(
-                    icon: Icons.warning_amber_outlined,
-                    title: 'Regla de seguridad',
-                    description:
-                        'Si aparece dolor articular raro, mareo, pinchazo fuerte o molestia que cambia tu técnica, paras el ejercicio y lo registramos para adaptarlo.',
-                    chips: ['Sin ego', 'Técnica primero', 'Progresión gradual'],
-                  ),
-                  const SizedBox(height: 24),
-                  const SectionTitle(
-                    icon: Icons.edit_note_outlined,
-                    title: 'Registro del entrenamiento',
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    value: _feeling,
-                    decoration: const InputDecoration(
-                      labelText: 'Sensación general',
-                    ),
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'Muy mal',
-                        child: Text('Muy mal'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'Cansado',
-                        child: Text('Cansado'),
-                      ),
-                      DropdownMenuItem(value: 'Normal', child: Text('Normal')),
-                      DropdownMenuItem(value: 'Bien', child: Text('Bien')),
-                      DropdownMenuItem(
-                        value: 'Muy bien',
-                        child: Text('Muy bien'),
+                    if (replacedExercisesCount > 0) ...[
+                      const SizedBox(height: 14),
+                      DashboardCard(
+                        icon: Icons.swap_horiz,
+                        title: 'Ejercicios cambiados',
+                        description:
+                            'Has cambiado $replacedExercisesCount ejercicio(s) en esta sesión. La app lo tendrá en cuenta en próximas versiones.',
+                        chips: const [
+                          'Adaptación',
+                          'Seguridad',
+                          'Flexibilidad',
+                        ],
                       ),
                     ],
-                    onChanged: (value) {
-                      if (value == null) return;
-                      setState(() => _feeling = value);
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  SliderCard(
-                    title: 'Dificultad percibida',
-                    value: _difficulty,
-                    label: '${_difficulty.round()}/10',
-                    min: 1,
-                    max: 10,
-                    divisions: 9,
-                    onChanged: (value) {
-                      setState(() => _difficulty = value);
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  SwitchListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                    value: _cardioCompleted,
-                    activeThumbColor: const Color(0xFF00E0A4),
-                    title: const Text(
-                      'He completado el cardio suave',
-                      style: TextStyle(fontWeight: FontWeight.w800),
+                    const SizedBox(height: 22),
+                    const SectionTitle(
+                      icon: Icons.fitness_center_outlined,
+                      title: 'Ejercicios',
                     ),
-                    subtitle: Text(
-                      'Caminar 15-20 minutos después de la fuerza.',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.62),
+                    const SizedBox(height: 12),
+                    ..._currentExercises.asMap().entries.map(
+                      (entry) => ExerciseCard(
+                        number: entry.key + 1,
+                        exercise: entry.value,
+                        adaptedRepRange: _repRangeFor(entry.value),
+                        kgControllers: _kgControllers[entry.key],
+                        repsControllers: _repsControllers[entry.key],
+                        rirControllers: _rirControllers[entry.key],
+                        onReplace: () => _replaceExercise(entry.key),
+                        onSetChanged: (setIndex) =>
+                            _recordRest(entry.key, setIndex),
                       ),
                     ),
-                    onChanged: (value) {
-                      setState(() => _cardioCompleted = value);
-                    },
-                  ),
-                  SwitchListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                    value: _hasPain,
-                    activeThumbColor: const Color(0xFFFFC857),
-                    title: const Text(
-                      'He notado dolor o molestia',
-                      style: TextStyle(fontWeight: FontWeight.w800),
+                    const SizedBox(height: 18),
+                    const DashboardCard(
+                      icon: Icons.directions_walk_outlined,
+                      title: 'Cardio suave',
+                      description:
+                          'Después de la fuerza: caminar 15-20 minutos a ritmo cómodo. La prioridad es crear hábito sin reventarte.',
+                      chips: ['15-20 min', 'Ritmo cómodo', 'Sin impacto'],
                     ),
-                    subtitle: Text(
-                      'Esto servirá para adaptar ejercicios en próximas versiones.',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.62),
-                      ),
+                    const SizedBox(height: 18),
+                    const DashboardCard(
+                      icon: Icons.warning_amber_outlined,
+                      title: 'Regla de seguridad',
+                      description:
+                          'Si aparece dolor articular raro, mareo, pinchazo fuerte o molestia que cambia tu técnica, paras el ejercicio y lo registramos para adaptarlo.',
+                      chips: [
+                        'Sin ego',
+                        'Técnica primero',
+                        'Progresión gradual',
+                      ],
                     ),
-                    onChanged: (value) {
-                      setState(() => _hasPain = value);
-                    },
-                  ),
-                  if (_hasPain) ...[
-                    const SizedBox(height: 10),
-                    TextFormField(
-                      controller: _painNoteController,
-                      validator: _painValidator,
-                      minLines: 2,
-                      maxLines: 4,
+                    const SizedBox(height: 24),
+                    const SectionTitle(
+                      icon: Icons.edit_note_outlined,
+                      title: 'Registro del entrenamiento',
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      value: _feeling,
                       decoration: const InputDecoration(
-                        labelText: 'Dónde has notado la molestia',
-                        hintText: 'Ejemplo: hombro derecho en press de pecho',
+                        labelText: 'Sensación general',
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'Muy mal',
+                          child: Text('Muy mal'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Cansado',
+                          child: Text('Cansado'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Normal',
+                          child: Text('Normal'),
+                        ),
+                        DropdownMenuItem(value: 'Bien', child: Text('Bien')),
+                        DropdownMenuItem(
+                          value: 'Muy bien',
+                          child: Text('Muy bien'),
+                        ),
+                      ],
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setState(() => _feeling = value);
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    SliderCard(
+                      title: 'Dificultad percibida',
+                      value: _difficulty,
+                      label: '${_difficulty.round()}/10',
+                      min: 1,
+                      max: 10,
+                      divisions: 9,
+                      onChanged: (value) {
+                        setState(() => _difficulty = value);
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    SwitchListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      value: _cardioCompleted,
+                      activeThumbColor: const Color(0xFF00E0A4),
+                      title: const Text(
+                        'He completado el cardio suave',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      subtitle: Text(
+                        'Caminar 15-20 minutos después de la fuerza.',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.62),
+                        ),
+                      ),
+                      onChanged: (value) {
+                        setState(() => _cardioCompleted = value);
+                      },
+                    ),
+                    SwitchListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      value: _hasPain,
+                      activeThumbColor: const Color(0xFFFFC857),
+                      title: const Text(
+                        'He notado dolor o molestia',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      subtitle: Text(
+                        'Esto servirá para adaptar ejercicios en próximas versiones.',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.62),
+                        ),
+                      ),
+                      onChanged: (value) {
+                        setState(() => _hasPain = value);
+                      },
+                    ),
+                    if (_hasPain) ...[
+                      const SizedBox(height: 10),
+                      TextFormField(
+                        controller: _painNoteController,
+                        validator: _painValidator,
+                        minLines: 2,
+                        maxLines: 4,
+                        decoration: const InputDecoration(
+                          labelText: 'Dónde has notado la molestia',
+                          hintText: 'Ejemplo: hombro derecho en press de pecho',
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: _freeNoteController,
+                      minLines: 3,
+                      maxLines: 5,
+                      decoration: const InputDecoration(
+                        labelText: 'Nota libre',
+                        hintText:
+                            'Ejemplo: fui cansado, pero terminé todo con buena técnica.',
                       ),
                     ),
-                  ],
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _freeNoteController,
-                    minLines: 3,
-                    maxLines: 5,
-                    decoration: const InputDecoration(
-                      labelText: 'Nota libre',
-                      hintText:
-                          'Ejemplo: fui cansado, pero terminé todo con buena técnica.',
-                    ),
-                  ),
-                  const SizedBox(height: 28),
-                  SizedBox(
-                    height: 56,
-                    child: FilledButton(
-                      onPressed: _saving ? null : _completeWorkout,
-                      child: const Text(
-                        'Completar y ver resumen',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
+                    const SizedBox(height: 28),
+                    SizedBox(
+                      height: 56,
+                      child: FilledButton(
+                        onPressed: _saving ? null : _completeWorkout,
+                        child: const Text(
+                          'Completar y ver resumen',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 14),
-                  OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Volver'),
-                  ),
-                ],
+                    const SizedBox(height: 14),
+                    OutlinedButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: const Text('Volver'),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

@@ -17,6 +17,19 @@ class WorkoutTargetRange {
     return WorkoutTargetRange(min, max);
   }
 
+  static WorkoutTargetRange? parseRestSeconds(String value) {
+    final match = RegExp(
+      r'^\s*(.+?)\s*(min(?:utos?)?|s(?:eg(?:undos?)?)?)\.?\s*$',
+      caseSensitive: false,
+    ).firstMatch(value);
+    if (match == null) return null;
+    final range = WorkoutTargetRange.parse(match[1]!, minimum: 1);
+    if (range == null) return null;
+    final factor = match[2]!.toLowerCase().startsWith('min') ? 60 : 1;
+    if (range.max > 86400 ~/ factor) return null;
+    return WorkoutTargetRange(range.min * factor, range.max * factor);
+  }
+
   Map<String, Object> toJson() => {'min': min, 'max': max};
 
   factory WorkoutTargetRange.fromJson(Map<String, dynamic> json) =>
@@ -56,18 +69,8 @@ class PlannedWorkoutExercise {
         .replaceFirst(RegExp(r'\*+$'), ''),
   );
 
-  WorkoutTargetRange? get restSeconds {
-    final match = RegExp(
-      r'^\s*(.+?)\s*(min(?:utos?)?|s(?:eg(?:undos?)?)?)\.?\s*$',
-      caseSensitive: false,
-    ).firstMatch(restText);
-    if (match == null) return null;
-    final range = WorkoutTargetRange.parse(match[1]!, minimum: 1);
-    if (range == null) return null;
-    final factor = match[2]!.toLowerCase().startsWith('min') ? 60 : 1;
-    if (range.max > 86400 ~/ factor) return null;
-    return WorkoutTargetRange(range.min * factor, range.max * factor);
-  }
+  WorkoutTargetRange? get restSeconds =>
+      WorkoutTargetRange.parseRestSeconds(restText);
 
   List<String> get unresolved => [
     if (name.trim().isEmpty) 'ejercicio',

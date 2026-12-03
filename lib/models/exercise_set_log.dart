@@ -27,6 +27,8 @@ class ExerciseSetLog {
     return value != null && value >= 0 ? value : null;
   }
 
+  bool get hasWeightAndReps => weightKg != null && (repetitions ?? 0) > 0;
+
   bool get hasData => kg.trim().isNotEmpty || reps.trim().isNotEmpty;
 
   ExerciseSetStatus get status =>
